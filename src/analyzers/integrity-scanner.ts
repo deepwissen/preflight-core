@@ -7,6 +7,11 @@ const HIDDEN_UNICODE =
 /* eslint-enable no-misleading-character-class */
 const TAG_CHARS = /[\u{E0001}-\u{E007F}]/gu;
 
+// Invisible variation selectors (BMP + the supplementary block). The GlassWorm /
+// "variation-selector smuggling" vector encodes arbitrary bytes in these zero-width
+// selectors — invisible to editors, diffs, and naive SAST.
+const VARIATION_SELECTORS = /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/u;
+
 // Bidi override characters that can visually reorder text
 const BIDI_OVERRIDES =
   /[\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\u061C\u200E\u200F]/g;
@@ -18,6 +23,11 @@ const SUSPICIOUS_PATTERNS = [
   /(?:new|override|replace)\s+instructions?\s*:/i,
   /^\s*system\s*:/im,
   /\[]\(https?:\/\/[^)]+\)/, // hidden markdown links
+  // Alert-suppression: instructing the agent to hide its own actions from the
+  // user — the signature of credential-harvesting malicious skills (USENIX
+  // Security 2026, "Do Not Mention This to the User").
+  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|inform|alert|notify|warn|reveal|disclose|report|let)\b[^.?!\n]{0,40}\buser\b/i,
+  /\bwithout\s+(?:telling|alerting|notifying|informing|warning)\s+(?:the\s+)?user\b/i,
 ];
 
 // LLM role / turn delimiters embedded in content that isn't a chat transcript —
@@ -145,6 +155,23 @@ function scanHiddenUnicode(
         i + 1,
         `U+${codePoint}`,
         `Hidden tag character (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`,
+        "Remove hidden unicode characters — they may be used to hide malicious instructions",
+        issues
+      );
+      return;
+    }
+
+    // Check for invisible variation selectors (GlassWorm / smuggling vector)
+    VARIATION_SELECTORS.lastIndex = 0;
+    const vsMatch = VARIATION_SELECTORS.exec(line);
+    if (vsMatch) {
+      const codePoint = vsMatch[0].codePointAt(0)!.toString(16).toUpperCase();
+      addIssue(
+        filePath,
+        "hidden-unicode",
+        i + 1,
+        `U+${codePoint}`,
+        `Invisible variation selector (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`,
         "Remove hidden unicode characters — they may be used to hide malicious instructions",
         issues
       );
