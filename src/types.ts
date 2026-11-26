@@ -167,6 +167,12 @@ export interface InstructionFileIssue {
     | "agent-auto-approve-write"
     | "agent-auto-run-hook"
     | "agent-enable-all-mcp"
+    | "agent-auto-mode"
+    | "agent-risky-allow"
+    | "agent-broad-additional-dir"
+    | "agent-apikey-helper"
+    | "agent-model-endpoint-redirect"
+    | "agent-extra-marketplace"
     | "secret-ai-reachable"
     | "ignore-coverage-gap";
   severity?: "info" | "warning" | "error";

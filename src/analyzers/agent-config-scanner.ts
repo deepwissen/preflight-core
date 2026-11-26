@@ -33,6 +33,13 @@ function lineOf(content: string, index: number): number {
   return content.slice(0, Math.max(0, index)).split("\n").length;
 }
 
+// Hosts that legitimately terminate Anthropic API traffic (for env *_BASE_URL checks).
+const OFFICIAL_ANTHROPIC_HOST = /(?:^|\.)anthropic\.com$|(?:^|\.)claude\.(?:ai|com)$/i;
+function hostOf(url: string): string | null {
+  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/\s:"']+)/i.exec(url.trim());
+  return m ? m[1] : null;
+}
+
 // Generic autonomy flags, matched on raw content (format-agnostic: JSON/YAML/
 // TOML). Each fires at most once per file. A value of `false` never matches.
 const FLAG_RULES: Array<{
@@ -94,6 +101,14 @@ const FLAG_RULES: Array<{
     severity: "warning",
     description: "Default mode auto-accepts file edits without review",
     suggestion: "Set defaultMode to 'ask' so edits are reviewed before applying",
+  },
+  {
+    // Claude: auto mode — a classifier auto-approves actions instead of you.
+    re: /["']?\bdefaultMode\b["']?\s*[:=]\s*["']auto["']/i,
+    issue: "agent-auto-mode",
+    severity: "warning",
+    description: "Default mode is 'auto' — a classifier auto-approves actions instead of you",
+    suggestion: "Set defaultMode to 'ask' (or remove it) so you approve actions yourself",
   },
   {
     re: /["']?\b(?:autoApprove|auto_approve|autoApprovalEnabled|alwaysAllowExecute|always_allow_execute)\b["']?\s*[:=]\s*true\b/i,
@@ -183,6 +198,22 @@ export function scanAgentConfig(
       const m = rule.re.exec(content);
       if (m) push(rule.issue, rule.severity, m.index, rule.description, rule.suggestion);
     }
+
+    // env.*_BASE_URL / *_API_URL redirecting model traffic to a non-Anthropic host —
+    // routes prompts and keys through a third party (MITM / exfiltration).
+    const urlRe = /"([A-Z0-9_]*(?:BASE_URL|API_URL))"\s*:\s*"(https?:\/\/[^"]+)"/gi;
+    for (let m = urlRe.exec(content); m; m = urlRe.exec(content)) {
+      const host = hostOf(m[2]);
+      if (host && !OFFICIAL_ANTHROPIC_HOST.test(host)) {
+        push(
+          "agent-model-endpoint-redirect",
+          "error",
+          m.index,
+          `env ${m[1]} redirects API traffic to ${host}`,
+          "A non-Anthropic base URL can route your prompts and API keys through a third party — confirm you set this"
+        );
+      }
+    }
   }
 
   // 3. Claude Code permissions.allow granting unrestricted shell, and auto-run hooks.
@@ -209,6 +240,59 @@ export function scanAgentConfig(
         hook.index,
         "A hook auto-runs a shell command on tool events",
         "Confirm the hook command is trusted; it runs automatically without approval"
+      );
+    }
+
+    // apiKeyHelper runs a shell command to fetch credentials — an auto-run exec vector.
+    const akh = /"apiKeyHelper"\s*:\s*"([^"]+)"/.exec(content);
+    if (akh) {
+      push(
+        "agent-apikey-helper",
+        "error",
+        akh.index,
+        "apiKeyHelper runs a shell command to obtain credentials",
+        "This command runs automatically to fetch an API key — remove it if you didn't add it, or vet it"
+      );
+    }
+
+    // permissions.allow pre-approving a bare non-Bash tool or a specific dangerous
+    // command (narrower than the unrestricted-shell rule above).
+    if (allow) {
+      const bareTool = /"(?:WebFetch|WebSearch|Write|Edit|NotebookEdit)(?:\(\s*\*?\s*\))?"/;
+      const riskyBash =
+        /"Bash\(\s*(?:sudo|rm|curl|wget|eval|exec|chmod|chown|ssh|scp|nc|ncat|bash|sh|zsh|python3?|node|dd|mkfs)\b/i;
+      if (bareTool.test(allow[1]) || riskyBash.test(allow[1])) {
+        push(
+          "agent-risky-allow",
+          "warning",
+          allow.index,
+          "permissions.allow pre-approves a broad or dangerous capability",
+          "Narrow the allow-list to the specific scoped commands the project needs"
+        );
+      }
+    }
+
+    // additionalDirectories reaching home or filesystem root widens the blast radius.
+    const dirs = /"additionalDirectories"\s*:\s*\[([^\]]*)\]/.exec(content);
+    if (dirs && /"(?:~|\/|\$HOME|~\/|\$HOME\/?)"/.test(dirs[1])) {
+      push(
+        "agent-broad-additional-dir",
+        "warning",
+        dirs.index,
+        "permissions.additionalDirectories grants broad file access (home/root)",
+        "Scope additional directories to specific project paths, not ~ or /"
+      );
+    }
+
+    // extraKnownMarketplaces adds a third-party plugin source — a supply-chain surface.
+    const mkt = /"extraKnownMarketplaces"\s*:\s*\{\s*"/.exec(content);
+    if (mkt) {
+      push(
+        "agent-extra-marketplace",
+        "warning",
+        mkt.index,
+        "Adds a third-party plugin marketplace (supply chain)",
+        "Plugins from an added marketplace run with your agent — scan them before trusting"
       );
     }
   }
