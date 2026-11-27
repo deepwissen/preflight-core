@@ -16,7 +16,9 @@ const PROVIDER_PREFIXES = [
     // public by design — Stripe ships it in client-side code — so it is NOT flagged.
     { id: "stripe-key", label: "Stripe Key", pattern: /[sr]k_live_[a-zA-Z0-9]{24,}/ },
     { id: "google-api-key", label: "Google API Key", pattern: /AIza[0-9A-Za-z\-_]{35}/ },
-    { id: "slack-token", label: "Slack Token", pattern: /xox[bpras]-[a-zA-Z0-9-]+/ },
+    // Real Slack tokens are xox?-<digits>-… — require a digit-led body so doc stubs
+    // like `xoxp-new-...` / `xoxp-your-token` (alphabetic) don't match.
+    { id: "slack-token", label: "Slack Token", pattern: /xox[bpras]-\d[a-zA-Z0-9-]{9,}/ },
     { id: "openai-key", label: "OpenAI API Key", pattern: /sk-proj-[A-Za-z0-9]{20,}/ },
     { id: "gitlab-token", label: "GitLab Token", pattern: /glpat-[A-Za-z0-9_-]{20,}/ },
     { id: "npm-token", label: "npm Token", pattern: /npm_[A-Za-z0-9]{36}/ },
@@ -216,6 +218,7 @@ function isPlaceholderToken(token) {
     return (/^x{3,}$/i.test(body) ||
         /^[.·*•]+$/.test(body) ||
         /^<.*>$/.test(token) ||
+        /\.{3}|…/.test(token) || // elided doc example: `xoxp-new-...`, `ghp_…` — never a live token
         /(?:^|[-_])(?:your|example|placeholder|dummy|sample|redacted|here|xxxx+)(?:$|[-_])/i.test(token) ||
         /[-_]token(?:[-_]here)?$/i.test(token));
 }
@@ -872,6 +875,7 @@ export function scanSecrets(context, _partial) {
                 // (token123) — not a real credential. (From the noise benchmark.)
                 const isExampleOrTest = isTestValue(value) || (!isPwdField && isExampleValue(value));
                 if (!isPlaceholder(value) &&
+                    !isPlaceholderToken(value) && // provider-shaped doc sample: ghp_your_github_token, xoxp-new-...
                     !isFieldEcho &&
                     !isProse &&
                     !isVariable &&

@@ -1671,4 +1671,28 @@ describe("provider-token placeholders are not secrets (QA false-positive)", () =
     const real = scanSecrets(makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-2411-8playZ3kd9fQ1rТ'\n") }), {});
     expect((real.secretFindings ?? []).some((f) => f.ruleId === "slack-token")).toBe(true);
   });
+
+  // The exact doc stubs in anthropics/skills claude-api that forced the skill to
+  // need --force (QA: elided `xoxp-new-...` matched slack, `ghp_your_github_token`
+  // under an AuthorizationToken key matched keyword-secret).
+  it("clears claude-api doc stubs (elided slack token + ghp_your_* keyword value)", () => {
+    const stubs = [
+      'AccessToken: anthropic.String("xoxp-new-..."),',
+      'AccessToken:  "xoxp-...",',
+      'AuthorizationToken: "ghp_your_github_token",',
+      'AuthorizationToken: "ghp_your_new_github_token",',
+    ];
+    for (const line of stubs) {
+      const r = scanSecrets(makeSnapshot({ activeFile: fileWithContent(line + "\n") }), {});
+      expect(r.secretFindings ?? []).toHaveLength(0);
+    }
+  });
+
+  it("still flags a real github token under an AuthorizationToken key", () => {
+    const r = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent('AuthorizationToken: "ghp_AbCd1234EfGh5678IjKl9012MnOp34Qr56St"\n') }),
+      {}
+    );
+    expect((r.secretFindings ?? []).some((f) => f.ruleId === "github-token")).toBe(true);
+  });
 });
