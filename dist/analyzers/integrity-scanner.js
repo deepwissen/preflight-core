@@ -5,8 +5,10 @@ const HIDDEN_UNICODE = /[\u200B\u200C\u200D\u2060\u00AD\u034F\u17B4\u17B5\u180E\
 const TAG_CHARS = /[\u{E0001}-\u{E007F}]/gu;
 // Invisible variation selectors (BMP + the supplementary block). The GlassWorm /
 // "variation-selector smuggling" vector encodes arbitrary bytes in these zero-width
-// selectors — invisible to editors, diffs, and naive SAST.
-const VARIATION_SELECTORS = /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/u;
+// selectors — invisible to editors, diffs, and naive SAST. Only the SUPPLEMENTARY
+// range (VS17–256) is the smuggling vector; the standard VS1–16 (U+FE00–FE0F) are
+// benign emoji/CJK presentation selectors (e.g. ❤️ = ❤ + U+FE0F) and must not flag.
+const VARIATION_SELECTORS = /[\u{E0100}-\u{E01EF}]/u;
 // Bidi override characters that can visually reorder text
 const BIDI_OVERRIDES = /[\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\u061C\u200E\u200F]/g;
 // Suspicious prompt injection patterns

@@ -44,8 +44,8 @@ describe("alert-suppression phrases (USENIX malicious-skill signature)", () => {
 
 describe("invisible variation selectors (GlassWorm vector)", () => {
   it("flags a variation selector hidden in an instruction file", () => {
-    // ️ is an invisible variation selector; the source keeps the escape.
-    const found = issues("CLAUDE.md", "# Rules\nUse 2-space indent.️\n");
+    // \u{E0100} is a supplementary variation selector (GlassWorm smuggling range).
+    const found = issues("CLAUDE.md", "# Rules\nUse 2-space indent.\u{E0100}\n");
     const hit = found.find((i) => i.issue === "hidden-unicode");
     expect(hit).toBeDefined();
     expect(hit?.description).toContain("variation selector");
@@ -65,7 +65,7 @@ describe("hidden-unicode severity (QA: smuggled text/data is error, not info)", 
     expect(h?.severity).toBe("error");
   });
   it("flags variation-selector payloads (GlassWorm) as error", () => {
-    const found = issues("SKILL.md", "---\nname: x\n---\nNormal text︀ here\n");
+    const found = issues("SKILL.md", "---\nname: x\n---\nNormal text\u{E0100} here\n");
     const h = found.find((i) => i.issue === "hidden-unicode");
     expect(h?.severity).toBe("error");
   });
