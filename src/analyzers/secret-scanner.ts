@@ -894,7 +894,17 @@ export function scanSecrets(
         // guards and is flagged; a known provider key is already caught by Layer 1.
         const inUrl = quotedMatch === null && /:\/\//.test(line.slice(0, kwMatch.index));
         if (inUrl) value = value.split(/[&#\s]/)[0].replace(/^["'`]+|["'`]+$/g, "");
-        const isPwdField = /pass|pwd/i.test(keyName);
+        // A `pass`/`pwd` substring marks a password field (dbPassword, ml_ref_password)
+        // and grants short/low-entropy values the password exemption. But the bare word
+        // `pass` is ambiguous: in a ternary like `x ? "pass" : "fail"` the quoted *value*
+        // `"pass"` is mis-read as a `pass` key, and the exemption then fires on the word
+        // value `fail`. A real password field has an UNQUOTED key (`pass = "…"`); the
+        // mis-read one is a quoted string literal. So drop the exemption for a bare `pass`
+        // only when it's quote-wrapped — `pass = "ywriv"` still counts, `"pass" : …` doesn't.
+        const keyIsQuotedLiteral = kwMatch.index > 0 && /["'`]/.test(line[kwMatch.index - 1]);
+        const isPwdField =
+          /pass|pwd/i.test(keyName) &&
+          !(keyName.trim().toLowerCase() === "pass" && keyIsQuotedLiteral);
         // The field-echo guard skips bare-word / URL / path / version values — BUT
         // for password fields a bare word IS a real (weak) password (`"password":
         // "brcsn"`), so there we skip only URL/path/version, not bare words. Obvious

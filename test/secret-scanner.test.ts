@@ -1629,6 +1629,15 @@ describe("scanSecrets — false-positive guards", () => {
       expect(scanC('password = "https://x.com/cb"')).toHaveLength(0); // URL, not a password
     });
 
+    it("does not read a quoted value 'pass' in a ternary as a password field (QA: eval-viewer)", () => {
+      // `exp.passed ? "pass" : "fail"` was mis-read as a `pass` key with value `fail`,
+      // and the (bare, quoted) `pass` wrongly granted the password exemption.
+      expect(scanC('const cls = exp.passed ? "pass" : "fail";')).toHaveLength(0);
+      expect(scanC('status = ok ? "pass" : "fail"')).toHaveLength(0);
+      // an UNQUOTED bare `pass` key with a short weak password still counts
+      expect(scanC('pass = "ywriv"').length).toBeGreaterThan(0);
+    });
+
     it("still skips bare-word echoes on non-password fields (token: access_token)", () => {
       expect(scanC("token: access_token", "a.yaml")).toHaveLength(0);
     });
