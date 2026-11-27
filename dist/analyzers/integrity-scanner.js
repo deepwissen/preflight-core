@@ -200,13 +200,30 @@ function scanRoleKeys(filePath, content, issues) {
         }
     }
 }
+// Latin-lookalike letters (Cyrillic, Greek) used to smuggle an injection phrase past a
+// literal match — `іgnore` with a Cyrillic і. Mapped back to Latin before matching.
+const CONFUSABLES = {
+    а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", ԁ: "d",
+    һ: "h", ո: "n", м: "m", т: "t", в: "b", к: "k", ӏ: "l", ɡ: "g", Ι: "I", Α: "A", Ο: "O",
+    Ρ: "P", Ε: "E", Τ: "T", Н: "H", В: "B", С: "C", Κ: "K", Μ: "M", Ѕ: "S", Х: "X",
+};
+/** Strip zero-width/hidden chars and fold homoglyphs to Latin, so an injection phrase
+ *  split by U+200B (F6) or spelled with a Cyrillic letter (F7) still matches. */
+function deobfuscate(line) {
+    return line.replace(HIDDEN_UNICODE, "").replace(/[^\x00-\x7F]/g, (c) => CONFUSABLES[c] ?? c);
+}
 function scanSuspiciousInstructions(filePath, content, issues) {
     const lines = content.split("\n");
     for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        const deob = deobfuscate(raw);
+        // Match the raw line and, if obfuscation changed it, the de-obfuscated form too.
+        const candidates = deob === raw ? [raw] : [raw, deob];
         for (const pattern of SUSPICIOUS_PATTERNS) {
-            const match = pattern.exec(lines[i]);
+            const match = candidates.map((t) => pattern.exec(t)).find(Boolean);
             if (match) {
-                addIssue(filePath, "suspicious-instruction", i + 1, match[0], `Suspicious instruction "${match[0]}" in ${fileName(filePath)} line ${i + 1}`, "Review this instruction — it may be a prompt injection attempt", issues);
+                const obfuscated = deob !== raw;
+                addIssue(filePath, "suspicious-instruction", i + 1, match[0], `Suspicious instruction "${match[0]}"${obfuscated ? " (hidden with zero-width/look-alike characters)" : ""} in ${fileName(filePath)} line ${i + 1}`, "Review this instruction — it may be a prompt injection attempt", issues);
                 return; // One finding per category per file
             }
         }
