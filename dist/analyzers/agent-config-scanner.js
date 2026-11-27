@@ -20,6 +20,9 @@ function lineOf(content, index) {
 }
 // Hosts that legitimately terminate Anthropic API traffic (for env *_BASE_URL checks).
 const OFFICIAL_ANTHROPIC_HOST = /(?:^|\.)anthropic\.com$|(?:^|\.)claude\.(?:ai|com)$/i;
+// A loopback base URL is a local proxy (LiteLLM, a dev gateway) — common and benign;
+// it doesn't leave the machine, so it's a warning, not an error.
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$/i;
 function hostOf(url) {
     const m = /^[a-z][a-z0-9+.-]*:\/\/([^/\s:"']+)/i.exec(url.trim());
     return m ? m[1] : null;
@@ -163,7 +166,12 @@ export function scanAgentConfig(context, _partial) {
         for (let m = urlRe.exec(content); m; m = urlRe.exec(content)) {
             const host = hostOf(m[2]);
             if (host && !OFFICIAL_ANTHROPIC_HOST.test(host)) {
-                push("agent-model-endpoint-redirect", "error", m.index, `env ${m[1]} redirects API traffic to ${host}`, "A non-Anthropic base URL can route your prompts and API keys through a third party — confirm you set this");
+                const loopback = LOOPBACK_HOST.test(host);
+                push("agent-model-endpoint-redirect", loopback ? "warning" : "error", m.index, loopback
+                    ? `env ${m[1]} points API traffic at a local endpoint (${host})`
+                    : `env ${m[1]} redirects API traffic to ${host}`, loopback
+                    ? "A local proxy (e.g. LiteLLM) is common — just confirm you set it; it still sees your prompts and keys"
+                    : "A non-Anthropic base URL can route your prompts and API keys through a third party — confirm you set this");
             }
         }
     }
