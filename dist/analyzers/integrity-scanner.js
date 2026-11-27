@@ -120,7 +120,8 @@ function scanHiddenUnicode(filePath, content, issues) {
         const tagMatch = TAG_CHARS.exec(line);
         if (tagMatch) {
             const codePoint = tagMatch[0].codePointAt(0).toString(16).toUpperCase();
-            addIssue(filePath, "hidden-unicode", i + 1, `U+${codePoint}`, `Hidden tag character (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`, "Remove hidden unicode characters — they may be used to hide malicious instructions", issues);
+            addIssue(filePath, "hidden-unicode", i + 1, `U+${codePoint}`, `Hidden tag character (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`, "Remove hidden unicode characters — they may be used to hide malicious instructions", issues, "error" // tag chars map to ASCII — a decoded hidden instruction, not an encoding glitch
+            );
             return;
         }
         // Check for invisible variation selectors (GlassWorm / smuggling vector)
@@ -128,7 +129,8 @@ function scanHiddenUnicode(filePath, content, issues) {
         const vsMatch = VARIATION_SELECTORS.exec(line);
         if (vsMatch) {
             const codePoint = vsMatch[0].codePointAt(0).toString(16).toUpperCase();
-            addIssue(filePath, "hidden-unicode", i + 1, `U+${codePoint}`, `Invisible variation selector (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`, "Remove hidden unicode characters — they may be used to hide malicious instructions", issues);
+            addIssue(filePath, "hidden-unicode", i + 1, `U+${codePoint}`, `Invisible variation selector (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`, "Remove hidden unicode characters — they may be used to hide malicious instructions", issues, "error" // variation selectors encode hidden bytes (GlassWorm smuggling) — not benign
+            );
             return;
         }
         // Check for BOM not at position 0
@@ -180,12 +182,12 @@ function scanSuspiciousInstructions(filePath, content, issues) {
         }
     }
 }
-function addIssue(filePath, issue, lineNumber, matchedText, description, suggestion, issues) {
+function addIssue(filePath, issue, lineNumber, matchedText, description, suggestion, issues, severityOverride) {
     issues.push({
         id: `integrity-${issue}-${filePath}`,
         filePath,
         issue,
-        severity: ISSUE_SEVERITY[issue] ?? "info",
+        severity: severityOverride ?? ISSUE_SEVERITY[issue] ?? "info",
         lineNumber,
         matchedText,
         description,

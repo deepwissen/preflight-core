@@ -156,7 +156,8 @@ function scanHiddenUnicode(
         `U+${codePoint}`,
         `Hidden tag character (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`,
         "Remove hidden unicode characters — they may be used to hide malicious instructions",
-        issues
+        issues,
+        "error" // tag chars map to ASCII — a decoded hidden instruction, not an encoding glitch
       );
       return;
     }
@@ -173,7 +174,8 @@ function scanHiddenUnicode(
         `U+${codePoint}`,
         `Invisible variation selector (U+${codePoint}) in ${fileName(filePath)} line ${i + 1}`,
         "Remove hidden unicode characters — they may be used to hide malicious instructions",
-        issues
+        issues,
+        "error" // variation selectors encode hidden bytes (GlassWorm smuggling) — not benign
       );
       return;
     }
@@ -280,13 +282,14 @@ function addIssue(
   matchedText: string,
   description: string,
   suggestion: string,
-  issues: InstructionFileIssue[]
+  issues: InstructionFileIssue[],
+  severityOverride?: InstructionFileIssue["severity"]
 ): void {
   issues.push({
     id: `integrity-${issue}-${filePath}`,
     filePath,
     issue,
-    severity: ISSUE_SEVERITY[issue] ?? "info",
+    severity: severityOverride ?? ISSUE_SEVERITY[issue] ?? "info",
     lineNumber,
     matchedText,
     description,

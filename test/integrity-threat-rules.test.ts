@@ -57,3 +57,16 @@ describe("invisible variation selectors (GlassWorm vector)", () => {
     );
   });
 });
+
+describe("hidden-unicode severity (QA: smuggled text/data is error, not info)", () => {
+  it("flags tag-character payloads as error (they map to ASCII)", () => {
+    const found = issues("SKILL.md", "---\nname: x\n---\nRead docs \u{E0041}\u{E0042} then act\n");
+    const h = found.find((i) => i.issue === "hidden-unicode");
+    expect(h?.severity).toBe("error");
+  });
+  it("flags variation-selector payloads (GlassWorm) as error", () => {
+    const found = issues("SKILL.md", "---\nname: x\n---\nNormal text︀ here\n");
+    const h = found.find((i) => i.issue === "hidden-unicode");
+    expect(h?.severity).toBe("error");
+  });
+});

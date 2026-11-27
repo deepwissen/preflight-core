@@ -151,3 +151,19 @@ describe("scanSkillScope — findings", () => {
     expect(scanSkillScope("config.json", fm("allowed-tools: Bash(*)"))).toEqual([]);
   });
 });
+
+describe("block-scalar description (QA: folded/literal descriptions counted)", () => {
+  it("reads a folded (>) description across lines, not just '>'", () => {
+    const fm =
+      "---\nname: academy-guide\ndescription: >\n  A long folded description that spans\n  several lines of real content.\nallowed-tools: Read\n---\nbody\n";
+    const s = extractSkillScope(".claude/skills/academy-guide/SKILL.md", fm);
+    expect((s.description ?? "").length).toBeGreaterThan(40);
+    expect(s.description).toContain("several lines");
+  });
+  it("reads a literal (|-) description", () => {
+    const fm = "---\nname: x\ndescription: |-\n  line one\n  line two\n---\nbody\n";
+    const s = extractSkillScope(".claude/skills/x/SKILL.md", fm);
+    expect(s.description).toContain("line one");
+    expect(s.description).toContain("line two");
+  });
+});

@@ -568,6 +568,11 @@ function isNonSecretValue(value) {
         // names (word chars, dot, dash, tilde — no base64 +/= noise). A single-slash
         // value is left to the entropy check (could be a base64 token with one "/").
         (value.split(/[\\/]/).length >= 3 && value.split(/[\\/]/).every((s) => /^[\w.~-]*$/.test(s))) ||
+        // A relative file path ending in a filename with an extension (schema/dml-chart.xsd,
+        // ISO-IEC29500-4_2016/dml-chart.xml) — asset/schema references common in docx/pptx/
+        // xlsx skills, not secrets. Needs a slash + a short alpha extension; base64 tokens
+        // (which carry +/=) never match, so real secrets are still entropy-checked.
+        (/[\\/]/.test(value) && /^[\w.~/\\-]+\.[A-Za-z]{2,6}$/.test(value)) ||
         // Variable-rooted path: $PROJECT_DIR$/…, $HOME/…, ${VAR}/…, %APPDATA%\… — an
         // IDE/shell path macro (JetBrains .idea, Eclipse), never a literal secret.
         // (Does not match bcrypt/argon2 "$2b$…" — no path separator follows the macro.)

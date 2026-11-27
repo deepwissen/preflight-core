@@ -21,6 +21,37 @@ function scalar(fm, key) {
     }
     return v || null;
 }
+/** Read `key:` as either an inline scalar or a YAML block scalar (`>` folded / `|`
+ *  literal, with optional chomping like `>-`). Block-scalar descriptions are common
+ *  in real skills and were previously read as just ">"/"|" — undercounting token cost
+ *  and losing injection-scan coverage of the folded text. */
+function blockOrScalar(fm, key) {
+    const lines = fm.split(/\r?\n/);
+    const idx = lines.findIndex((l) => new RegExp(`^[ \\t]*${key}[ \\t]*:`, "i").test(l));
+    if (idx < 0)
+        return null;
+    const head = new RegExp(`^([ \\t]*)${key}[ \\t]*:[ \\t]*(.*)$`, "i").exec(lines[idx]);
+    if (!head)
+        return null;
+    const keyIndent = head[1].length;
+    const rest = head[2].trim();
+    if (/^[|>][+-]?\d*$/.test(rest)) {
+        const collected = [];
+        for (let i = idx + 1; i < lines.length; i++) {
+            const l = lines[i];
+            if (l.trim() === "") {
+                collected.push("");
+                continue;
+            }
+            if ((l.match(/^[ \t]*/)?.[0].length ?? 0) <= keyIndent)
+                break; // dedent ends the block
+            collected.push(l.trim());
+        }
+        const joined = rest.startsWith(">") ? collected.join(" ").replace(/\s+/g, " ").trim() : collected.join("\n").trim();
+        return joined || null;
+    }
+    return scalar(fm, key);
+}
 const ALLOWED_TOOLS_KEY = /^[ \t]*(allowed[-_]?tools)[ \t]*:[ \t]*(.*)$/im;
 /**
  * Split a comma-separated grant list, respecting parentheses so args that
@@ -141,7 +172,7 @@ export function extractSkillScope(path, content) {
     return {
         isSkill: true,
         name: scalar(fm, "name"),
-        description: scalar(fm, "description"),
+        description: blockOrScalar(fm, "description"),
         declaredTools: present,
         tools,
         broad: broadGrants.length > 0,

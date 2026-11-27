@@ -1646,3 +1646,20 @@ describe("scanSecrets — false-positive guards", () => {
     });
   });
 });
+
+describe("XSD / schema file-path values are not secrets (QA false-positive)", () => {
+  it("does not flag a 2-segment schema path ending in an extension", () => {
+    const r = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent("const schema = 'ISO-IEC29500-4_2016/dml-chart.xsd'\n") }),
+      {}
+    );
+    expect(r.secretFindings ?? []).toHaveLength(0);
+  });
+  it("still flags a real high-entropy token in the same shape of file", () => {
+    const r = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent("const k = 'AKIAIOSFODNN7EXAMPLE'\n") }),
+      {}
+    );
+    expect((r.secretFindings ?? []).length).toBeGreaterThan(0);
+  });
+});
