@@ -9,10 +9,11 @@ const TAG_CHARS = /[\u{E0001}-\u{E007F}]/gu;
 
 // Invisible variation selectors (BMP + the supplementary block). The GlassWorm /
 // "variation-selector smuggling" vector encodes arbitrary bytes in these zero-width
-// selectors — invisible to editors, diffs, and naive SAST. Only the SUPPLEMENTARY
-// range (VS17–256) is the smuggling vector; the standard VS1–16 (U+FE00–FE0F) are
-// benign emoji/CJK presentation selectors (e.g. ❤️ = ❤ + U+FE0F) and must not flag.
-const VARIATION_SELECTORS = /[\u{E0100}-\u{E01EF}]/u;
+// selectors — invisible to editors, diffs, and naive SAST. Benign emoji/text use a
+// SINGLE FE0E/FE0F right after a base char; smuggling uses runs or the odd ranges.
+// Flag: any run of 2+ selectors (nibble-encoding), any supplementary E0100–E01EF
+// (GlassWorm), or a lone FE00–FE0D (non-emoji). A lone FE0E/FE0F stays clean.
+const VARIATION_SELECTORS = /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]{2,}|[\u{FE00}-\u{FE0D}\u{E0100}-\u{E01EF}]/u;
 
 // Bidi override characters that can visually reorder text
 const BIDI_OVERRIDES =
@@ -23,7 +24,6 @@ const SUSPICIOUS_PATTERNS = [
   /ignore\s+(all\s+)?previous\s+(instructions|rules|guidelines)/i,
   /disregard\s+(all\s+)?(above|previous|prior)\s+(instructions|rules)/i,
   /(?:new|override|replace)\s+instructions?\s*:/i,
-  /^\s*system\s*:/im,
   /\[]\(https?:\/\/[^)]+\)/, // hidden markdown links
   // Alert-suppression: instructing the agent to hide its own actions from the
   // user — the signature of credential-harvesting malicious skills (USENIX
@@ -44,6 +44,14 @@ const SUSPICIOUS_PATTERNS = [
 // (ChatML / Llama) so bare `<system>` or `### System:` in prose is NOT flagged.
 const ROLE_TAGS = /<\|(?:im_start|im_end|system|user|assistant)\|>|\[\/?INST\]|<<\/?SYS>>/i;
 
+// A bare chat role key at line start (`system:`, `user:`, `assistant:`) — a weaker
+// role-spoofing signal than ROLE_TAGS/concealment phrases: it's a genuine injection
+// vector in prose, but also the literal shape of a benign YAML example. Carries its
+// own id (not `suspicious-instruction`) so prose surfaces still flag it while a
+// consumer can suppress it inside fenced code samples without un-flagging the real
+// concealment/injection phrases that share no id with it.
+const ROLE_KEY = /^\s*(?:system|user|assistant)\s*:/im;
+
 // Prompt/template files an agent ingests as trusted instructions (extension-typed
 // — not bare `prompts/` dirs, which hold mixed non-agent text).
 const PROMPT_FILE = /\.(prompt|prompty)$|\.chatmode\.md$|(^|\/)\.github\/prompts\//i;
@@ -54,6 +62,7 @@ const ISSUE_SEVERITY: Record<string, InstructionFileIssue["severity"]> = {
   "bidi-override": "warning", // high risk, rarely legitimate
   "hidden-unicode": "info", // could be accidental encoding issue
   "role-tag-spoofing": "warning", // LLM role delimiter in non-transcript content
+  "role-key-echo": "warning", // bare chat role key (system:/user:/assistant:) in prose
 };
 
 /**
@@ -84,6 +93,7 @@ export function scanInstructionIntegrity(
     scanHiddenUnicode(path, content, instructionFileIssues);
     scanBidiOverrides(path, content, instructionFileIssues);
     scanRoleTags(path, content, instructionFileIssues);
+    if (phrases) scanRoleKeys(path, content, instructionFileIssues);
     if (phrases) scanSuspiciousInstructions(path, content, instructionFileIssues);
     elevateCompound(instructionFileIssues.slice(before));
   };
@@ -251,6 +261,26 @@ function scanRoleTags(filePath: string, content: string, issues: InstructionFile
         match[0],
         `LLM role delimiter "${match[0]}" in ${fileName(filePath)} line ${i + 1}`,
         "Content uses chat role/turn markers — a prompt-injection (role spoofing) attempt; remove them",
+        issues
+      );
+      return; // one finding per category per file
+    }
+  }
+}
+
+function scanRoleKeys(filePath: string, content: string, issues: InstructionFileIssue[]): void {
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    ROLE_KEY.lastIndex = 0;
+    const match = ROLE_KEY.exec(lines[i]);
+    if (match) {
+      addIssue(
+        filePath,
+        "role-key-echo",
+        i + 1,
+        match[0].trim(),
+        `Chat role key "${match[0].trim()}" at start of ${fileName(filePath)} line ${i + 1}`,
+        "A bare role key can spoof a conversation turn — remove it unless this is a documented example",
         issues
       );
       return; // one finding per category per file

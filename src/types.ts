@@ -156,6 +156,7 @@ export interface InstructionFileIssue {
     | "bidi-override"
     | "suspicious-instruction"
     | "role-tag-spoofing"
+    | "role-key-echo"
     | "mcp-embedded-secret"
     | "mcp-suspicious-tool"
     | "mcp-unknown-server"
