@@ -229,6 +229,21 @@ function isPlaceholder(value: string): boolean {
   return PLACEHOLDER_PATTERNS.some((p) => p.test(value.trim()));
 }
 
+// A provider-shaped token (xoxp-…, ghp_…, sk-…) whose body is an obvious placeholder:
+// all x's/dots/asterisks, or carrying a doc-example word (your-, example, token, here,
+// redacted, <…>). Real tokens are random and carry none of these — so this only clears
+// doc/README samples, not live keys.
+function isPlaceholderToken(token: string): boolean {
+  const body = token.replace(/^[A-Za-z]{1,6}[-_]/, ""); // drop the provider prefix (xoxp-, ghp_, sk-)
+  return (
+    /^x{3,}$/i.test(body) ||
+    /^[.·*•]+$/.test(body) ||
+    /^<.*>$/.test(token) ||
+    /(?:^|[-_])(?:your|example|placeholder|dummy|sample|redacted|here|xxxx+)(?:$|[-_])/i.test(token) ||
+    /[-_]token(?:[-_]here)?$/i.test(token)
+  );
+}
+
 // ─── Layer 4: Connection Strings ─────────────────────────────────
 
 // A connection string is only a *secret* if it actually embeds credentials —
@@ -780,7 +795,7 @@ export function scanSecrets(
     // Layer 1: Provider prefixes
     for (const { id, label, pattern } of PROVIDER_PREFIXES) {
       const match = pattern.exec(line);
-      if (match) {
+      if (match && !isPlaceholderToken(match[0])) {
         const lifetime = classifyLifetime(id, match[0]);
         secretFindings.push({
           id: `${id}-${file.path}-${i + 1}`,

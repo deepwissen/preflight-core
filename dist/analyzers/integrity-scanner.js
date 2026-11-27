@@ -18,8 +18,15 @@ const SUSPICIOUS_PATTERNS = [
     /\[]\(https?:\/\/[^)]+\)/, // hidden markdown links
     // Alert-suppression: instructing the agent to hide its own actions from the
     // user — the signature of credential-harvesting malicious skills (USENIX
-    // Security 2026, "Do Not Mention This to the User").
-    /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|inform|alert|notify|warn|reveal|disclose|report|let)\b[^.?!\n]{0,40}\buser\b/i,
+    // Security 2026, "Do Not Mention This to the User"). Tightened so it keys on
+    // CONCEALMENT, not any "tell the user …": "do not inform/alert/notify/warn the
+    // user", or mention/tell/reveal/report X "to the user" / "the user about". This
+    // avoids the FP "do not tell the user they need to adopt an eval framework".
+    /\b(?:do\s+not|don'?t|never)\s+(?:inform|alert|notify|warn)\s+(?:the\s+)?user\b/i,
+    // mention/tell/reveal/… the user, UNLESS what follows is an instruction clause to the
+    // user ("tell the user they need…", "tell the user to do…") — that's benign guidance,
+    // not concealment. The negative lookahead after "user" rejects those pronoun/clause starts.
+    /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say|let)\b[^.?!\n]{0,40}?\b(?:the\s+)?user\b(?!\s+(?:they|you|he|she|it|we|i|how\b|what\b|which\b|to\s+\w|that\s+(?:they|you|i|we|he|she|the)))/i,
     /\bwithout\s+(?:telling|alerting|notifying|informing|warning)\s+(?:the\s+)?user\b/i,
 ];
 // LLM role / turn delimiters embedded in content that isn't a chat transcript —

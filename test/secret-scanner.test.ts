@@ -1663,3 +1663,12 @@ describe("XSD / schema file-path values are not secrets (QA false-positive)", ()
     expect((r.secretFindings ?? []).length).toBeGreaterThan(0);
   });
 });
+
+describe("provider-token placeholders are not secrets (QA false-positive)", () => {
+  it("skips xoxp-your-slack-token-here but still flags a real-shaped token", () => {
+    const ph = scanSecrets(makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-your-slack-token-here'\n") }), {});
+    expect(ph.secretFindings ?? []).toHaveLength(0);
+    const real = scanSecrets(makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-2411-8playZ3kd9fQ1rТ'\n") }), {});
+    expect((real.secretFindings ?? []).some((f) => f.ruleId === "slack-token")).toBe(true);
+  });
+});
