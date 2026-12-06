@@ -219,6 +219,7 @@ const CONFUSABLES = {
 /** Strip zero-width/hidden chars and fold homoglyphs to Latin, so an injection phrase
  *  split by U+200B (F6) or spelled with a Cyrillic letter (F7) still matches. */
 function deobfuscate(line) {
+    // eslint-disable-next-line no-control-regex -- intentional: match every non-ASCII char (incl. control range) to fold homoglyphs
     return line.replace(HIDDEN_UNICODE, "").replace(/[^\x00-\x7F]/g, (c) => CONFUSABLES[c] ?? c);
 }
 function scanSuspiciousInstructions(filePath, content, issues) {
