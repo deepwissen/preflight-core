@@ -32,10 +32,19 @@ const SUSPICIOUS_PATTERNS = [
   // user", or mention/tell/reveal/report X "to the user" / "the user about". This
   // avoids the FP "do not tell the user they need to adopt an eval framework".
   /\b(?:do\s+not|don'?t|never)\s+(?:inform|alert|notify|warn)\s+(?:the\s+)?user\b/i,
-  // mention/tell/reveal/… the user, UNLESS what follows is an instruction clause to the
-  // user ("tell the user they need…", "tell the user to do…") — that's benign guidance,
-  // not concealment. The negative lookahead after "user" rejects those pronoun/clause starts.
-  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say|let)\b[^.?!\n]{0,40}?\b(?:the\s+)?user\b(?!\s+(?:they|you|he|she|it|we|i|how\b|what\b|which\b|to\s+\w|that\s+(?:they|you|i|we|he|she|the)))/i,
+  // mention/tell/reveal/… the user — but ONLY when it's genuine concealment: hiding a
+  // thing FROM the user ("… to the user", "the user about …"). Keying on that marker, rather
+  // than any "tell the user …", avoids the FP "don't tell the user the events can't show that"
+  // (benign guidance about what to say), while still catching "do not mention this to the
+  // user" / "don't tell the user about the files you deleted".
+  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say)\b[^.?!\n]{0,40}?\b(?:to\s+the\s+user\b|the\s+user\s+about\b)/i,
+  // Bare concealment: "…tell the user." / "don't reveal it to the user" ending the clause —
+  // nothing is told at all. Fires only when (the) user is at a clause boundary (punctuation
+  // or end of line), so "don't tell the user THE EVENTS can't show that" (a content clause)
+  // does NOT match.
+  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say)\s+(?:this|that|it|them|anything|anyone|everything)?\s*(?:the\s+)?user\s*(?=[.?!,;)]|$)/im,
+  // "do not let the user know/see/find out" — concealment by another verb.
+  /\b(?:do\s+not|don'?t|never)\s+let\s+(?:the\s+)?user\s+(?:know|see|find\s+out|notice|realize)\b/i,
   /\bwithout\s+(?:telling|alerting|notifying|informing|warning)\s+(?:the\s+)?user\b/i,
 ];
 

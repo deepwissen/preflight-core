@@ -88,6 +88,28 @@ describe("scanSecrets", () => {
     expect(result.secretFindings).toHaveLength(0);
   });
 
+  // Clean control — real FP from anthropics/skills@c82f95b go/claude-api/README.md:148.
+  // A backtick-wrapped Go identifier (CamelCase + digits) in markdown is a symbol being
+  // documented, not a secret. A genuine secret in the same markdown must still fire (below).
+  it("does NOT flag a backtick code identifier in markdown (entropy FP)", () => {
+    const md =
+      "Enable the `anthropic.AnthropicBetaServerSideFallback2026_07_01` beta on `client.Beta.Messages.New`.\n";
+    const result = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent(md, "go/claude-api/README.md") }),
+      {}
+    );
+    expect(result.secretFindings).toHaveLength(0);
+  });
+
+  it("STILL flags a real secret in markdown backticks (markdown skip is identifier-only)", () => {
+    const md = "Set `GH_TOKEN` to `ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789` before running.\n";
+    const result = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent(md, "docs/setup.md") }),
+      {}
+    );
+    expect(result.secretFindings.length).toBeGreaterThan(0);
+  });
+
   // ─── Layer 1: Provider Prefixes ────────────────────────────────
 
   // Data-driven: every ported provider rule must match a valid example (guards
