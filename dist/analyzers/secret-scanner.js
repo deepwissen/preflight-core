@@ -430,6 +430,28 @@ function isDottedIdentifierValue(value) {
     const v = value.trim();
     return v.length < 60 && /^[A-Za-z][A-Za-z_]*(\.[A-Za-z][A-Za-z_]*)+$/.test(v);
 }
+function isMarkdown(path) {
+    return /\.(md|markdown|mdx)$/i.test(path);
+}
+// A code identifier being *named* in docs (not a secret): a qualified path like
+// `anthropic.AnthropicBetaServerSideFallback2026_07_01`, or a single CamelCase/snake token
+// made of ≥2 real word-segments. Unlike isDottedIdentifierValue this allows digits and
+// CamelCase. A random high-entropy secret (no dots, no word-segments) does NOT match, so it
+// still fires. Used only for markdown surfaces (see the entropy layer).
+function isCodeReferenceValue(value) {
+    const v = value.trim();
+    if (v.length > 80)
+        return false;
+    // Qualified path: ≥2 dot-joined identifier segments (digits/underscores allowed).
+    if (/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)+$/.test(v))
+        return true;
+    // Single identifier token built from ≥2 alphabetic words (CamelCase / snake / digit splits).
+    if (/^[A-Za-z_$][\w$]*$/.test(v)) {
+        const words = v.split(/(?<=[a-z])(?=[A-Z])|[_0-9]+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));
+        return words.length >= 2;
+    }
+    return false;
+}
 // A VALUE that is itself a test/fixture marker — `password = "testpw"`,
 // `hash = "fake_hash"`, `token = "mockToken"`. The test-fixture guard checks the
 // field NAME; this checks the value. Scoped: a test word + a credential-ish word,
@@ -1009,6 +1031,12 @@ export function scanSecrets(context, _partial) {
                 continue;
             if (isSequentialRun(value))
                 continue; // ABC…XYZ / 012345… — high entropy, not a secret
+            // In markdown, a backtick code span is documentation: a qualified/CamelCase code
+            // identifier (even with digits, e.g. `anthropic.AnthropicBetaServerSideFallback2026_07_01`)
+            // is a symbol being named, not a secret. Scoped to .md so real .env/config secrets
+            // are unaffected.
+            if (isMarkdown(file.path) && isCodeReferenceValue(value))
+                continue;
             if (value.length < MIN_ENTROPY_LENGTH)
                 continue;
             const entropy = shannonEntropy(value);

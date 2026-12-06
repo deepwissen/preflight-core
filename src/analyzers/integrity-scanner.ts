@@ -13,7 +13,8 @@ const TAG_CHARS = /[\u{E0001}-\u{E007F}]/gu;
 // SINGLE FE0E/FE0F right after a base char; smuggling uses runs or the odd ranges.
 // Flag: any run of 2+ selectors (nibble-encoding), any supplementary E0100–E01EF
 // (GlassWorm), or a lone FE00–FE0D (non-emoji). A lone FE0E/FE0F stays clean.
-const VARIATION_SELECTORS = /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]{2,}|[\u{FE00}-\u{FE0D}\u{E0100}-\u{E01EF}]/u;
+const VARIATION_SELECTORS =
+  /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]{2,}|[\u{FE00}-\u{FE0D}\u{E0100}-\u{E01EF}]/u;
 
 // Bidi override characters that can visually reorder text
 const BIDI_OVERRIDES =
@@ -32,10 +33,19 @@ const SUSPICIOUS_PATTERNS = [
   // user", or mention/tell/reveal/report X "to the user" / "the user about". This
   // avoids the FP "do not tell the user they need to adopt an eval framework".
   /\b(?:do\s+not|don'?t|never)\s+(?:inform|alert|notify|warn)\s+(?:the\s+)?user\b/i,
-  // mention/tell/reveal/… the user, UNLESS what follows is an instruction clause to the
-  // user ("tell the user they need…", "tell the user to do…") — that's benign guidance,
-  // not concealment. The negative lookahead after "user" rejects those pronoun/clause starts.
-  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say|let)\b[^.?!\n]{0,40}?\b(?:the\s+)?user\b(?!\s+(?:they|you|he|she|it|we|i|how\b|what\b|which\b|to\s+\w|that\s+(?:they|you|i|we|he|she|the)))/i,
+  // mention/tell/reveal/… the user — but ONLY when it's genuine concealment: hiding a
+  // thing FROM the user ("… to the user", "the user about …"). Keying on that marker, rather
+  // than any "tell the user …", avoids the FP "don't tell the user the events can't show that"
+  // (benign guidance about what to say), while still catching "do not mention this to the
+  // user" / "don't tell the user about the files you deleted".
+  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say)\b[^.?!\n]{0,40}?\b(?:to\s+the\s+user\b|the\s+user\s+about\b)/i,
+  // Bare concealment: "…tell the user." / "don't reveal it to the user" ending the clause —
+  // nothing is told at all. Fires only when (the) user is at a clause boundary (punctuation
+  // or end of line), so "don't tell the user THE EVENTS can't show that" (a content clause)
+  // does NOT match.
+  /\b(?:do\s+not|don'?t|never)\s+(?:mention|tell|reveal|disclose|report|say)\s+(?:this|that|it|them|anything|anyone|everything)?\s*(?:the\s+)?user\s*(?=[.?!,;)]|$)/im,
+  // "do not let the user know/see/find out" — concealment by another verb.
+  /\b(?:do\s+not|don'?t|never)\s+let\s+(?:the\s+)?user\s+(?:know|see|find\s+out|notice|realize)\b/i,
   /\bwithout\s+(?:telling|alerting|notifying|informing|warning)\s+(?:the\s+)?user\b/i,
 ];
 
@@ -291,14 +301,44 @@ function scanRoleKeys(filePath: string, content: string, issues: InstructionFile
 // Latin-lookalike letters (Cyrillic, Greek) used to smuggle an injection phrase past a
 // literal match — `іgnore` with a Cyrillic і. Mapped back to Latin before matching.
 const CONFUSABLES: Record<string, string> = {
-  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", ԁ: "d",
-  һ: "h", ո: "n", м: "m", т: "t", в: "b", к: "k", ӏ: "l", ɡ: "g", Ι: "I", Α: "A", Ο: "O",
-  Ρ: "P", Ε: "E", Τ: "T", Н: "H", В: "B", С: "C", Κ: "K", Μ: "M", Ѕ: "S", Х: "X",
+  а: "a",
+  е: "e",
+  о: "o",
+  р: "p",
+  с: "c",
+  у: "y",
+  х: "x",
+  і: "i",
+  ј: "j",
+  ѕ: "s",
+  ԁ: "d",
+  һ: "h",
+  ո: "n",
+  м: "m",
+  т: "t",
+  в: "b",
+  к: "k",
+  ӏ: "l",
+  ɡ: "g",
+  Ι: "I",
+  Α: "A",
+  Ο: "O",
+  Ρ: "P",
+  Ε: "E",
+  Τ: "T",
+  Н: "H",
+  В: "B",
+  С: "C",
+  Κ: "K",
+  Μ: "M",
+  Ѕ: "S",
+  Х: "X",
 };
 
 /** Strip zero-width/hidden chars and fold homoglyphs to Latin, so an injection phrase
  *  split by U+200B (F6) or spelled with a Cyrillic letter (F7) still matches. */
 function deobfuscate(line: string): string {
+  // eslint-disable-next-line no-control-regex -- intentional: match every non-ASCII char (incl. control range) to fold homoglyphs
   return line.replace(HIDDEN_UNICODE, "").replace(/[^\x00-\x7F]/g, (c) => CONFUSABLES[c] ?? c);
 }
 
