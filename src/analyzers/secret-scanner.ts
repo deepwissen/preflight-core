@@ -242,7 +242,9 @@ function isPlaceholderToken(token: string): boolean {
     /^[.·*•]+$/.test(body) ||
     /^<.*>$/.test(token) ||
     /\.{3}|…/.test(token) || // elided doc example: `xoxp-new-...`, `ghp_…` — never a live token
-    /(?:^|[-_])(?:your|example|placeholder|dummy|sample|redacted|here|xxxx+)(?:$|[-_])/i.test(token) ||
+    /(?:^|[-_])(?:your|example|placeholder|dummy|sample|redacted|here|xxxx+)(?:$|[-_])/i.test(
+      token
+    ) ||
     /[-_]token(?:[-_]here)?$/i.test(token)
   );
 }

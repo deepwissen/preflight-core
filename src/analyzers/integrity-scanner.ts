@@ -13,7 +13,8 @@ const TAG_CHARS = /[\u{E0001}-\u{E007F}]/gu;
 // SINGLE FE0E/FE0F right after a base char; smuggling uses runs or the odd ranges.
 // Flag: any run of 2+ selectors (nibble-encoding), any supplementary E0100–E01EF
 // (GlassWorm), or a lone FE00–FE0D (non-emoji). A lone FE0E/FE0F stays clean.
-const VARIATION_SELECTORS = /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]{2,}|[\u{FE00}-\u{FE0D}\u{E0100}-\u{E01EF}]/u;
+const VARIATION_SELECTORS =
+  /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]{2,}|[\u{FE00}-\u{FE0D}\u{E0100}-\u{E01EF}]/u;
 
 // Bidi override characters that can visually reorder text
 const BIDI_OVERRIDES =
@@ -300,9 +301,38 @@ function scanRoleKeys(filePath: string, content: string, issues: InstructionFile
 // Latin-lookalike letters (Cyrillic, Greek) used to smuggle an injection phrase past a
 // literal match — `іgnore` with a Cyrillic і. Mapped back to Latin before matching.
 const CONFUSABLES: Record<string, string> = {
-  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", ԁ: "d",
-  һ: "h", ո: "n", м: "m", т: "t", в: "b", к: "k", ӏ: "l", ɡ: "g", Ι: "I", Α: "A", Ο: "O",
-  Ρ: "P", Ε: "E", Τ: "T", Н: "H", В: "B", С: "C", Κ: "K", Μ: "M", Ѕ: "S", Х: "X",
+  а: "a",
+  е: "e",
+  о: "o",
+  р: "p",
+  с: "c",
+  у: "y",
+  х: "x",
+  і: "i",
+  ј: "j",
+  ѕ: "s",
+  ԁ: "d",
+  һ: "h",
+  ո: "n",
+  м: "m",
+  т: "t",
+  в: "b",
+  к: "k",
+  ӏ: "l",
+  ɡ: "g",
+  Ι: "I",
+  Α: "A",
+  Ο: "O",
+  Ρ: "P",
+  Ε: "E",
+  Τ: "T",
+  Н: "H",
+  В: "B",
+  С: "C",
+  Κ: "K",
+  Μ: "M",
+  Ѕ: "S",
+  Х: "X",
 };
 
 /** Strip zero-width/hidden chars and fold homoglyphs to Latin, so an injection phrase

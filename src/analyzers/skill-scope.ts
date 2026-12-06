@@ -82,7 +82,9 @@ function blockOrScalar(fm: string, key: string): string | null {
       if ((l.match(/^[ \t]*/)?.[0].length ?? 0) <= keyIndent) break; // dedent ends the block
       collected.push(l.trim());
     }
-    const joined = rest.startsWith(">") ? collected.join(" ").replace(/\s+/g, " ").trim() : collected.join("\n").trim();
+    const joined = rest.startsWith(">")
+      ? collected.join(" ").replace(/\s+/g, " ").trim()
+      : collected.join("\n").trim();
     return joined || null;
   }
   return scalar(fm, key);
