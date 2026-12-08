@@ -1220,6 +1220,25 @@ describe("scanSecrets — false-positive guards", () => {
     });
   });
 
+  describe("password/secret field — value that NAMES a credential is a label, not a secret (fix #3)", () => {
+    // Password fields are exempt from the word/field-echo guards (a real password can be a weak
+    // word), so a value that is itself a slug/phrase naming the field — forgot-password (a route),
+    // hashed_password (a description/placeholder) — slipped through. Reject when the value
+    // tokenizes to >=2 words and one is a credential word.
+    it("does not flag a password field whose value is a credential-naming slug", () => {
+      expect(scan(`const ForgotPassword = "forgot-password";`)).toHaveLength(0);
+      expect(scan(`password: "hashed_password"`)).toHaveLength(0);
+      expect(scan(`password = "reset_password"`)).toHaveLength(0);
+      expect(scan(`token: "your_api_token"`)).toHaveLength(0);
+    });
+
+    it("STILL flags a real weak password (single-token word) and a random value", () => {
+      // single token, no embedded credential word => a genuine (if weak) password
+      expect(scan(`password = "brcsnmukhjd";`).length).toBeGreaterThan(0);
+      expect(scan(`password = "s3cr3tP4ssphras3";`).length).toBeGreaterThan(0);
+    });
+  });
+
   // Dogfood regressions: a real codebase produced these 0-real findings.
   describe("placeholder / non-secret values from real-world dogfooding", () => {
     it("does not flag {{...}} template placeholders", () => {

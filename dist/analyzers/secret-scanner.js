@@ -228,6 +228,24 @@ function isTokenShapedValue(value) {
         return false;
     return /\d/.test(v) && looksRandom(v);
 }
+// A value that spells out the field's OWN name is a label/placeholder, not a credential:
+// `ForgotPassword = "forgot-password"` (a route constant echoing the field), `password:
+// "hashed_password"` / `reset_password` (the field name + a word modifier), `token:
+// "your_api_token"`. Password/secret fields are otherwise exempt from the word/echo guards (a
+// real password can be a weak word), so these slip through — this closes that gap WITHOUT
+// catching a value that merely contains a generic credential word unrelated to the field
+// (`jwt_secret: "my-super-secret-key"` doesn't contain `jwtsecret`, so it still fires). A digit in
+// the value means token-shaped, not a plain label, so `password: "hunter2"` still fires.
+function isSelfReferentialFieldValue(keyName, value) {
+    if (/\d/.test(value))
+        return false;
+    const norm = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+    const k = norm(keyName);
+    const v = norm(value);
+    if (k.length < 3 || v.length < 3)
+        return false;
+    return v.includes(k);
+}
 const UNQUOTED_VALUE_LANGUAGES = new Set([
     "yaml",
     "properties",
@@ -1003,6 +1021,7 @@ export function scanSecrets(context, _partial) {
                     !isNonAscii &&
                     !isStructural &&
                     !isNotRandom &&
+                    !isSelfReferentialFieldValue(keyName, value) && // forgot-password, hashed_password: a label, not a credential
                     !isExampleOrTest) {
                     const lifetime = classifyLifetime("keyword-secret", value);
                     secretFindings.push({
