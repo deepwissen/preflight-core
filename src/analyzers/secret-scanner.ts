@@ -167,12 +167,82 @@ const PROVIDER_PREFIXES: Array<{ id: string; label: string; pattern: RegExp }> =
 // public keys are filtered after the match by isEnglishKeyWord / isPublicKeyField.
 // The optional closing quote after the keyword matches JSON (`"token": "…"`) — a
 // big gap, since JSON quotes the key and `token:` never followed `"token"`.
+// Group 1 captures the FULL key identifier (trailing \w* too) so it can be tokenized and
+// matched whole-word by keyNameKind — e.g. `tokenizer`, `monkey`, `standard_inchi_key` are
+// captured whole, then rejected because no secret word is a standalone token.
 const KEYWORD_PATTERN =
-  /\b(\w*(?:password|passwd|pwd|pass|secret|token|api_key|apikey|auth_key|private_key|access_key|secret_key|key|salt|oauth_signature|oauth_nonce|oauth_verifier|conn_str|connection_string))["'`]?\s*[:=]>?\s*["'`]([^"'`\n]{1,200})["'`]/i;
+  /\b(\w*(?:password|passwd|pwd|pass|secret|token|api_key|apikey|auth_key|private_key|access_key|secret_key|key|salt|oauth_signature|oauth_nonce|oauth_verifier|conn_str|connection_string)\w*)["'`]?\s*[:=]>?\s*["'`]([^"'`\n]{1,200})["'`]/i;
 
 // Unquoted values — for YAML, .properties, .ini, .env, TOML, config files
 const KEYWORD_UNQUOTED_PATTERN =
-  /\b(\w*(?:password|passwd|pwd|pass|secret|token|api_key|apikey|auth_key|private_key|access_key|secret_key|key|salt|oauth_signature|oauth_nonce|oauth_verifier|conn_str|connection_string))["'`]?\s*[:=]\s*(\S+)\s*$/i;
+  /\b(\w*(?:password|passwd|pwd|pass|secret|token|api_key|apikey|auth_key|private_key|access_key|secret_key|key|salt|oauth_signature|oauth_nonce|oauth_verifier|conn_str|connection_string)\w*)["'`]?\s*[:=]\s*(\S+)\s*$/i;
+
+// ─── Whole-word key-name classification (replaces glued-substring matching) ──────────────
+// Tokenize a key identifier (snake / kebab / dotted / camelCase / digit boundaries) and
+// decide whether it NAMES a secret. A strong secret word as a standalone token → "strong".
+// A bare `key` token → "key" (weak: the value must be token-shaped, judged by the caller).
+// Anything else (monkey, tokenizer, standard_inchi_key's non-key tokens) → null (not a secret).
+const STRONG_SECRET_WORDS = new Set([
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "token",
+  "apikey",
+  "salt",
+  "oauthsignature",
+  "oauthnonce",
+  "oauthverifier",
+  "connectionstring",
+  "connstr",
+]);
+// A `key` token is a strong secret only when a credential qualifier precedes it (api_key,
+// private_key, secret_key, access_key, auth_key, …) — bare `key` is weak.
+const KEY_QUALIFIERS = new Set([
+  "api",
+  "access",
+  "secret",
+  "private",
+  "priv",
+  "auth",
+  "client",
+  "consumer",
+  "encryption",
+  "enc",
+  "signing",
+  "sign",
+  "session",
+  "app",
+  "aws",
+  "gpg",
+  "ssh",
+]);
+function tokenizeKeyName(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2") // camelCase → words
+    .split(/[^A-Za-z]+/) // split on _ - . digits and other non-letters
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+}
+function keyNameKind(name: string): "strong" | "key" | null {
+  const tokens = tokenizeKeyName(name);
+  if (tokens.some((t) => STRONG_SECRET_WORDS.has(t)) || STRONG_SECRET_WORDS.has(tokens.join("")))
+    return "strong";
+  const ki = tokens.indexOf("key");
+  if (ki >= 0) return ki > 0 && KEY_QUALIFIERS.has(tokens[ki - 1]) ? "strong" : "key";
+  return null;
+}
+/** A value is token-shaped enough to justify a bare-`key` field: long + random + contains a
+ *  digit + no path/space chars and not a dotted-identifier path. So `home.title`, `shift+enter`,
+ *  an InChIKey (no digit), and file paths don't qualify, but a high-entropy value that merely
+ *  contains a dot (`a1b2.c3d4e5f6…`) still does. */
+function isTokenShapedValue(value: string): boolean {
+  const v = value.trim();
+  if (/[/\s]/.test(v)) return false; // paths, prose
+  if (isDottedIdentifierValue(v)) return false; // home.title, app.module.name
+  if (v.length < 16) return false;
+  return /\d/.test(v) && looksRandom(v);
+}
 
 const UNQUOTED_VALUE_LANGUAGES = new Set([
   "yaml",
@@ -918,17 +988,20 @@ export function scanSecrets(
         // guards and is flagged; a known provider key is already caught by Layer 1.
         const inUrl = quotedMatch === null && /:\/\//.test(line.slice(0, kwMatch.index));
         if (inUrl) value = value.split(/[&#\s]/)[0].replace(/^["'`]+|["'`]+$/g, "");
-        // A `pass`/`pwd` substring marks a password field (dbPassword, ml_ref_password)
-        // and grants short/low-entropy values the password exemption. But the bare word
-        // `pass` is ambiguous: in a ternary like `x ? "pass" : "fail"` the quoted *value*
-        // `"pass"` is mis-read as a `pass` key, and the exemption then fires on the word
-        // value `fail`. A real password field has an UNQUOTED key (`pass = "…"`); the
-        // mis-read one is a quoted string literal. So drop the exemption for a bare `pass`
-        // only when it's quote-wrapped — `pass = "ywriv"` still counts, `"pass" : …` doesn't.
-        const keyIsQuotedLiteral = kwMatch.index > 0 && /["'`]/.test(line[kwMatch.index - 1]);
+        // FRONT GATE: the key must NAME a secret as a whole word (not a glued substring like
+        // monkey / tokenizer / standard_inchi_key). A bare `key` is weak — its value must look
+        // like a real token. This replaces the old name-based exception filters.
+        const kind = keyNameKind(keyName);
+        if (!kind) continue;
+        if (kind === "key" && !isTokenShapedValue(value)) continue;
+        // A password field (password/passwd/pwd as a whole token) grants short/low-entropy
+        // values the password exemption. `pass` alone is NOT a password field (it's the FP
+        // source — `PASS: "PASS"`), so it's already rejected by the front gate above.
+        const nameTokens = tokenizeKeyName(keyName);
         const isPwdField =
-          /pass|pwd/i.test(keyName) &&
-          !(keyName.trim().toLowerCase() === "pass" && keyIsQuotedLiteral);
+          nameTokens.includes("password") ||
+          nameTokens.includes("passwd") ||
+          nameTokens.includes("pwd");
         // The field-echo guard skips bare-word / URL / path / version values — BUT
         // for password fields a bare word IS a real (weak) password (`"password":
         // "brcsn"`), so there we skip only URL/path/version, not bare words. Obvious

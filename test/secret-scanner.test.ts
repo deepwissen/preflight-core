@@ -61,10 +61,7 @@ describe("scanSecrets", () => {
   });
 
   it("returns empty when active file has no content", () => {
-    const result = scanSecrets(
-      makeSnapshot({ activeFile: makeFile({ content: undefined }) }),
-      {}
-    );
+    const result = scanSecrets(makeSnapshot({ activeFile: makeFile({ content: undefined }) }), {});
     expect(result.secretFindings).toHaveLength(0);
   });
 
@@ -112,7 +109,8 @@ describe("scanSecrets", () => {
 
   // ─── Detection confidence (gate blocks only on non-low) ───────
   it("stamps keyword + entropy heuristics 'low', pattern-matched secrets 'high'", () => {
-    const find = (c: string) => scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? [];
+    const find = (c: string) =>
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? [];
     const conf = (c: string, rule: string) => find(c).find((f) => f.ruleId === rule)?.confidence;
     expect(conf("token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "github-token")).toBe("high");
     expect(conf('password = "hunter2abcdef"', "keyword-secret")).toBe("low");
@@ -210,9 +208,7 @@ describe("scanSecrets", () => {
   it("detects GitHub personal access token", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent(
-          'const token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij";'
-        ),
+        activeFile: fileWithContent('const token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij";'),
       }),
       {}
     );
@@ -248,9 +244,7 @@ describe("scanSecrets", () => {
   it("detects Google API key", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent(
-          'const key = "AIzaSyA-abcdefghijklmnopqrstuvwxyz12345";'
-        ),
+        activeFile: fileWithContent('const key = "AIzaSyA-abcdefghijklmnopqrstuvwxyz12345";'),
       }),
       {}
     );
@@ -270,9 +264,7 @@ describe("scanSecrets", () => {
   it("detects OpenAI API key", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent(
-          'const key = "sk-proj-abcdefghijklmnopqrstuvwxyz";'
-        ),
+        activeFile: fileWithContent('const key = "sk-proj-abcdefghijklmnopqrstuvwxyz";'),
       }),
       {}
     );
@@ -292,7 +284,9 @@ describe("scanSecrets", () => {
   it("detects private key block", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent("-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"),
+        activeFile: fileWithContent(
+          "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"
+        ),
       }),
       {}
     );
@@ -618,9 +612,9 @@ describe("scanSecrets", () => {
   // hostnames and translated text. These must NOT be high-entropy findings.
   describe("high-entropy noise guards", () => {
     const l3 = (c: string, p = "a.ts") =>
-      (scanSecrets(makeSnapshot({ activeFile: fileWithContent(c, p) }), {}).secretFindings ?? [])
-        .filter((f) => f.layer === 3)
-        .length;
+      (
+        scanSecrets(makeSnapshot({ activeFile: fileWithContent(c, p) }), {}).secretFindings ?? []
+      ).filter((f) => f.layer === 3).length;
     it("skips AWS model / Smithy shape ids (contain #)", () => {
       expect(l3('const s = "com.amazonaws.kendra#ListDataSources";')).toBe(0);
       expect(l3('shapeId = "smithy.api#ClusterNotFoundException";')).toBe(0);
@@ -642,9 +636,9 @@ describe("scanSecrets", () => {
     // no longer depends on the entropy layer at all.
     it("flags PASERK keys (dedicated rule, not entropy) incl. -wrap/-pw variants", () => {
       const rules = (c: string) =>
-        (scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? []).map(
-          (f) => f.ruleId
-        );
+        (
+          scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? []
+        ).map((f) => f.ruleId);
       const d = "aB9xZ_2-".repeat(6);
       expect(rules(`{"k":"k3.secret.${d}"}`)).toContain("paserk");
       expect(rules(`{"k":"k4.public.${d}"}`)).toContain("paserk");
@@ -770,9 +764,7 @@ describe("scanSecrets", () => {
       {}
     );
     // Should have exactly 1 finding (Layer 1), not 2
-    const findings = result.secretFindings!.filter(
-      (f) => f.lineNumber === 1
-    );
+    const findings = result.secretFindings!.filter((f) => f.lineNumber === 1);
     expect(findings).toHaveLength(1);
     expect(findings[0].layer).toBe(1);
   });
@@ -802,9 +794,7 @@ describe("scanSecrets", () => {
   it("detects JDBC connection string", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent(
-          'url = "jdbc:mysql://host:3306/db?user=root&password=pass";'
-        ),
+        activeFile: fileWithContent('url = "jdbc:mysql://host:3306/db?user=root&password=pass";'),
       }),
       {}
     );
@@ -869,7 +859,7 @@ describe("scanSecrets", () => {
   it("does NOT generate waste pattern when no secrets found", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('const x = 1;'),
+        activeFile: fileWithContent("const x = 1;"),
       }),
       {}
     );
@@ -883,10 +873,7 @@ describe("scanSecrets", () => {
       { length: 70 },
       (_, i) => `api_key = "sk-live-${i}-Xk9Qm2Lp8Rv4Tn6Wz0Bc"`
     ).join("\n");
-    const result = scanSecrets(
-      makeSnapshot({ activeFile: fileWithContent(lines) }),
-      {}
-    );
+    const result = scanSecrets(makeSnapshot({ activeFile: fileWithContent(lines) }), {});
     // all 70 reported — not silently truncated at the old 10 or 50 cap
     expect(result.secretFindings!.length).toBe(70);
   });
@@ -935,12 +922,16 @@ describe("scanSecrets — adversarial hardening", () => {
   });
 
   it("does NOT flag sha512 integrity digests", () => {
-    const r = scan('"integrity": "sha512-9xK3mZp7Qw2LxNvB4yH8jR6tF5gE1cD0aBcDeFgHiJkLmNoPqRsTuVwXyZ012345=="');
+    const r = scan(
+      '"integrity": "sha512-9xK3mZp7Qw2LxNvB4yH8jR6tF5gE1cD0aBcDeFgHiJkLmNoPqRsTuVwXyZ012345=="'
+    );
     expect(r.secretFindings).toHaveLength(0);
   });
 
   it("does NOT flag base64 data URIs", () => {
-    const r = scan('const img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";');
+    const r = scan(
+      'const img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";'
+    );
     expect(r.secretFindings).toHaveLength(0);
   });
 
@@ -1143,8 +1134,12 @@ describe("scanSecrets — false-positive guards", () => {
     it("skips the entropy layer for IDE/build metadata and markup files", () => {
       const path = 'x="$PROJECT_DIR$/emrg-webapp/very-long-ish-value-aB3xY7"';
       expect(scan(path, ".idea/workspace.xml")).toHaveLength(0);
-      expect(scan('<classpathentry path="src/main/aB3xY7zQ9wE2rT5uI8"/>', "x/.classpath")).toHaveLength(0);
-      expect(scan('<div class="aB3xY7zQ9wE2rT5uI8oP1kJ4nM6 flex">', "app.component.html")).toHaveLength(0);
+      expect(
+        scan('<classpathentry path="src/main/aB3xY7zQ9wE2rT5uI8"/>', "x/.classpath")
+      ).toHaveLength(0);
+      expect(
+        scan('<div class="aB3xY7zQ9wE2rT5uI8oP1kJ4nM6 flex">', "app.component.html")
+      ).toHaveLength(0);
     });
 
     it("STILL catches a real provider key inside an entropy-skipped file", () => {
@@ -1193,15 +1188,16 @@ describe("scanSecrets — false-positive guards", () => {
     });
 
     it("does not flag an AWS ARN that references a secret (not the secret itself)", () => {
-      const yaml = scanSecrets(
-        makeSnapshot({
-          activeFile: fileWithContent(
-            '      Resource: "arn:aws:secretsmanager:*:*:secret:plt/emrg/*"\n',
-            "Role.yaml"
-          ),
-        }),
-        {}
-      ).secretFindings ?? [];
+      const yaml =
+        scanSecrets(
+          makeSnapshot({
+            activeFile: fileWithContent(
+              '      Resource: "arn:aws:secretsmanager:*:*:secret:plt/emrg/*"\n',
+              "Role.yaml"
+            ),
+          }),
+          {}
+        ).secretFindings ?? [];
       expect(yaml).toHaveLength(0);
     });
 
@@ -1241,7 +1237,10 @@ describe("scanSecrets — false-positive guards", () => {
       const f =
         scanSecrets(
           makeSnapshot({
-            activeFile: fileWithContent("permissions:\n  id-token: write\n", ".github/workflows/ci.yml"),
+            activeFile: fileWithContent(
+              "permissions:\n  id-token: write\n",
+              ".github/workflows/ci.yml"
+            ),
           }),
           {}
         ).secretFindings ?? [];
@@ -1267,7 +1266,7 @@ describe("scanSecrets — false-positive guards", () => {
         scanSecrets(
           makeSnapshot({
             activeFile: fileWithContent(
-              'git clone https://x-access-token:${GH_TOKEN}@github.com/org/repo.git\n',
+              "git clone https://x-access-token:${GH_TOKEN}@github.com/org/repo.git\n",
               ".github/workflows/feature.yml"
             ),
           }),
@@ -1294,8 +1293,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Tier 2 precision guards (Samsung CredData false alarms) ──────
   describe("CredData false-alarm guards", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("does NOT flag a .NET PublicKeyToken (public identity, not a secret)", () => {
       expect(scanC('ref assembly, PublicKeyToken="b77a5c561934e089"')).toHaveLength(0);
@@ -1341,7 +1340,9 @@ describe("scanSecrets — false-positive guards", () => {
     });
     it("STILL flags a real token value that is not an env-var name", () => {
       expect(
-        scanC('api_key = "sk-live-Xk9Qm2Lp8Rv4Tn6Wz0Bc";').some((f) => f.ruleId === "keyword-secret")
+        scanC('api_key = "sk-live-Xk9Qm2Lp8Rv4Tn6Wz0Bc";').some(
+          (f) => f.ruleId === "keyword-secret"
+        )
       ).toBe(true);
     });
   });
@@ -1349,14 +1350,13 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Tier 3 recall additions (CredData detection gaps) ───────────
   describe("CredData detection gaps", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     // JWTs — detected explicitly, including unquoted `Bearer eyJ…` the entropy
     // layer never saw.
     it("detects a JWT (eyJ.eyJ.sig), quoted or in an Authorization header", () => {
-      const jwt =
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV";
+      const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV";
       expect(scanC(`const t = "${jwt}";`).some((f) => f.ruleId === "jwt")).toBe(true);
       expect(scanC(`Authorization: Bearer ${jwt}`).some((f) => f.ruleId === "jwt")).toBe(true);
     });
@@ -1393,8 +1393,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Tier 2b: keyword-rule precision (CredData v0.1.10 false alarms) ──
   describe("keyword-rule precision guards", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("skips short key values (<8 chars) but keeps short passwords", () => {
       expect(scanC('correlationKey = ".xsrf"')).toHaveLength(0); // short, non-password
@@ -1416,7 +1416,7 @@ describe("scanSecrets — false-positive guards", () => {
     it("skips structural / code 'key' contexts", () => {
       expect(scanC('key="keyEquivalentModifierMask"')).toHaveLength(0); // camel identifier
       expect(scanC('key = "uint32"')).toHaveLength(0); // Go struct-tag type
-      expect(scanC('MYSQL_ROOT_PASSWORD: root', "docker-compose.yml")).toHaveLength(0); // trivial
+      expect(scanC("MYSQL_ROOT_PASSWORD: root", "docker-compose.yml")).toHaveLength(0); // trivial
     });
 
     it("skips Windows / backslash paths in the entropy layer", () => {
@@ -1427,12 +1427,14 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Authorization header credentials (the ~800-secret gap no tool caught) ──
   describe("auth-header detection", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
     // dXNlcjpwYXNzd29yZA== === base64("user:password")
 
     it("flags Basic / Bearer / NTLM Authorization credentials", () => {
-      expect(scanC("Authorization: Basic dXNlcjpwYXNzd29yZA==")[0]?.ruleId).toBe("auth-header-basic");
+      expect(scanC("Authorization: Basic dXNlcjpwYXNzd29yZA==")[0]?.ruleId).toBe(
+        "auth-header-basic"
+      );
       expect(scanC("Authorization: Bearer a1b2c3d4e5f6g7h8i9j0")[0]?.ruleId).toBe(
         "auth-header-bearer"
       );
@@ -1456,8 +1458,7 @@ describe("scanSecrets — false-positive guards", () => {
     });
 
     it("attributes a Bearer JWT to the jwt rule, not a double finding", () => {
-      const jwt =
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV";
+      const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV";
       const f = scanC(`Authorization: Bearer ${jwt}`);
       expect(f).toHaveLength(1);
       expect(f[0].ruleId).toBe("jwt");
@@ -1476,11 +1477,13 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── JSON quoted-key detection + placeholder URL creds (v0.1.11 gaps) ──
   describe("JSON keyword detection + placeholder URL creds", () => {
     const scanC = (content: string, path = "config.json") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it('detects quoted JSON keys ("token": "…", "password": "…")', () => {
-      expect(scanC('{ "token": "550e8400-e29b-41d4-a716-446655440000" }').length).toBeGreaterThan(0);
+      expect(scanC('{ "token": "550e8400-e29b-41d4-a716-446655440000" }').length).toBeGreaterThan(
+        0
+      );
       expect(scanC('{ "password": "Sup3rS3cr3tVal" }').length).toBeGreaterThan(0);
       expect(scanC('{ "api_key": "a3f9c2e81b7d4056af12cd34" }').length).toBeGreaterThan(0);
     });
@@ -1506,8 +1509,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Randomness slice: short all-letter values on non-password fields ──
   describe("short-word value guard (non-password keyword fields)", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("skips short all-letter / reference values on key/token/secret fields", () => {
       expect(scanC('ClientSecret = "Whatever;"')).toHaveLength(0); // word + trailing punct
@@ -1527,8 +1530,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── JSON-driven false alarms + standalone Bearer (engine 0.1.21 follow-up) ──
   describe("JSON false-alarm cleanup + standalone Bearer", () => {
     const scanC = (content: string, path = "config.json") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("skips non-ASCII translation values", () => {
       expect(scanC('{ "lockPassword": "パスワード" }')).toHaveLength(0);
@@ -1553,8 +1556,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Keyword-value noise filters (noise benchmark, engine 0.1.27) ──
   describe("keyword-value noise guards", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("skips __WRAPPED__ snapshot placeholders and npm: version specs", () => {
       expect(scanC('{ "streamName": "__ExclusiveStartStreamName__" }', "a.json")).toHaveLength(0);
@@ -1584,13 +1587,13 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Structural keyword false alarms (engine 0.1.22 benchmark) ──
   describe("structural-value guards", () => {
     const scanC = (content: string, path = "src/app.go") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("skips Go struct tags, format strings, label keys, k8s keys, hex vectors", () => {
       expect(scanC('Field string `key:"value9,range=[1:5]"`')).toHaveLength(0);
       expect(scanC('key = "plugin.%s.src.subdir"')).toHaveLength(0);
-      expect(scanC("TopologyKey: \"k8s.io/zone\"", "a.yaml")).toHaveLength(0);
+      expect(scanC('TopologyKey: "k8s.io/zone"', "a.yaml")).toHaveLength(0);
       expect(scanC('token = "***REDACTED***"')).toHaveLength(0);
       expect(scanC("password = 'Passwort:'", "a.js")).toHaveLength(0);
       expect(scanC('Key = "0123456789abcdef0123"')).toHaveLength(0); // sequential hex
@@ -1610,8 +1613,8 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Randomness gate + format-string nuance + UUID context (engine 0.1.23) ──
   describe("randomness gate, format-string nuance, UUID context", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     // Item 1: a format specifier inside a RANDOM value is a password, not a template.
     it("keeps random passwords that happen to contain %s or [", () => {
@@ -1630,8 +1633,12 @@ describe("scanSecrets — false-positive guards", () => {
 
     // Item 3: a UUID near a token/secret keyword is a credential (Go :=, func arg).
     it("flags UUID values near a token/secret keyword, not bare UUIDs", () => {
-      expect(scanC('tokenC := "7154a8e2-1234-41d4-a716-446655440000"', "a.go").length).toBeGreaterThan(0);
-      expect(scanC('setAuthToken("7154a8e2-1234-41d4-a716-446655440000")', "a.ts").length).toBeGreaterThan(0);
+      expect(
+        scanC('tokenC := "7154a8e2-1234-41d4-a716-446655440000"', "a.go").length
+      ).toBeGreaterThan(0);
+      expect(
+        scanC('setAuthToken("7154a8e2-1234-41d4-a716-446655440000")', "a.ts").length
+      ).toBeGreaterThan(0);
       expect(scanC('sessionId = "7154a8e2-1234-41d4-a716-446655440000"')).toHaveLength(0);
     });
 
@@ -1647,12 +1654,12 @@ describe("scanSecrets — false-positive guards", () => {
   // ─── Short passwords + new provider rules (engine 0.1.24 benchmark) ──
   describe("short passwords, PASETO/NKEY/salt/oauth", () => {
     const scanC = (content: string, path = "src/app.cs") =>
-      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {}).secretFindings ??
-      [];
+      scanSecrets(makeSnapshot({ activeFile: fileWithContent(content, path) }), {})
+        .secretFindings ?? [];
 
     it("flags short real passwords (≥4 chars), still skips junk and 1-3 char values", () => {
       expect(scanC('{ "password": "brcsn" }', "a.json").length).toBeGreaterThan(0);
-      expect(scanC('pass = "ywriv"').length).toBeGreaterThan(0);
+      expect(scanC('pwd = "ywriv"').length).toBeGreaterThan(0); // pwd is a whole-word pwd name
       expect(scanC('password = "ab12"').length).toBeGreaterThan(0);
       expect(scanC('{ "password": "root" }', "a.json")).toHaveLength(0); // junk
       expect(scanC('password = "test"')).toHaveLength(0); // junk
@@ -1660,13 +1667,13 @@ describe("scanSecrets — false-positive guards", () => {
       expect(scanC('password = "https://x.com/cb"')).toHaveLength(0); // URL, not a password
     });
 
-    it("does not read a quoted value 'pass' in a ternary as a password field (QA: eval-viewer)", () => {
-      // `exp.passed ? "pass" : "fail"` was mis-read as a `pass` key with value `fail`,
-      // and the (bare, quoted) `pass` wrongly granted the password exemption.
+    it("does not read a ternary / bare 'pass' as a password field (whole-word tokenization)", () => {
+      // Bare `pass` is no longer a whole-word secret name (it's an English word / status label —
+      // the `PASS: "PASS"` FP source), so `exp.passed ? "pass" : "fail"` can't be mis-read as one.
       expect(scanC('const cls = exp.passed ? "pass" : "fail";')).toHaveLength(0);
       expect(scanC('status = ok ? "pass" : "fail"')).toHaveLength(0);
-      // an UNQUOTED bare `pass` key with a short weak password still counts
-      expect(scanC('pass = "ywriv"').length).toBeGreaterThan(0);
+      // a whole-word pwd/password field with a short weak password still counts
+      expect(scanC('pwd = "ywriv"').length).toBeGreaterThan(0);
     });
 
     it("still skips bare-word echoes on non-password fields (token: access_token)", () => {
@@ -1690,7 +1697,9 @@ describe("scanSecrets — false-positive guards", () => {
 describe("XSD / schema file-path values are not secrets (QA false-positive)", () => {
   it("does not flag a 2-segment schema path ending in an extension", () => {
     const r = scanSecrets(
-      makeSnapshot({ activeFile: fileWithContent("const schema = 'ISO-IEC29500-4_2016/dml-chart.xsd'\n") }),
+      makeSnapshot({
+        activeFile: fileWithContent("const schema = 'ISO-IEC29500-4_2016/dml-chart.xsd'\n"),
+      }),
       {}
     );
     expect(r.secretFindings ?? []).toHaveLength(0);
@@ -1706,9 +1715,15 @@ describe("XSD / schema file-path values are not secrets (QA false-positive)", ()
 
 describe("provider-token placeholders are not secrets (QA false-positive)", () => {
   it("skips xoxp-your-slack-token-here but still flags a real-shaped token", () => {
-    const ph = scanSecrets(makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-your-slack-token-here'\n") }), {});
+    const ph = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-your-slack-token-here'\n") }),
+      {}
+    );
     expect(ph.secretFindings ?? []).toHaveLength(0);
-    const real = scanSecrets(makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-2411-8playZ3kd9fQ1rТ'\n") }), {});
+    const real = scanSecrets(
+      makeSnapshot({ activeFile: fileWithContent("token = 'xoxp-2411-8playZ3kd9fQ1rТ'\n") }),
+      {}
+    );
     expect((real.secretFindings ?? []).some((f) => f.ruleId === "slack-token")).toBe(true);
   });
 
@@ -1730,7 +1745,11 @@ describe("provider-token placeholders are not secrets (QA false-positive)", () =
 
   it("still flags a real github token under an AuthorizationToken key", () => {
     const r = scanSecrets(
-      makeSnapshot({ activeFile: fileWithContent('AuthorizationToken: "ghp_AbCd1234EfGh5678IjKl9012MnOp34Qr56St"\n') }),
+      makeSnapshot({
+        activeFile: fileWithContent(
+          'AuthorizationToken: "ghp_AbCd1234EfGh5678IjKl9012MnOp34Qr56St"\n'
+        ),
+      }),
       {}
     );
     expect((r.secretFindings ?? []).some((f) => f.ruleId === "github-token")).toBe(true);
