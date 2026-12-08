@@ -1070,6 +1070,12 @@ export function scanSecrets(context, _partial) {
             suggestion: "Move secrets to environment variables or a secrets manager before prompting",
         });
     }
+    // Stamp detection confidence (orthogonal to severity): the keyword + entropy layers are
+    // heuristics with a known false-positive tail → "low" (shown, but the gate won't block on
+    // them); pattern-matched provider tokens and private keys are precise → "high".
+    for (const f of secretFindings) {
+        f.confidence = f.ruleId === "keyword-secret" || f.ruleId === "high-entropy" ? "low" : "high";
+    }
     return { secretFindings, wastePatterns };
 }
 //# sourceMappingURL=secret-scanner.js.map

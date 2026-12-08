@@ -110,6 +110,15 @@ describe("scanSecrets", () => {
     expect(result.secretFindings.length).toBeGreaterThan(0);
   });
 
+  // ─── Detection confidence (gate blocks only on non-low) ───────
+  it("stamps keyword + entropy heuristics 'low', pattern-matched secrets 'high'", () => {
+    const find = (c: string) => scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? [];
+    const conf = (c: string, rule: string) => find(c).find((f) => f.ruleId === rule)?.confidence;
+    expect(conf("token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "github-token")).toBe("high");
+    expect(conf('password = "hunter2abcdef"', "keyword-secret")).toBe("low");
+    expect(conf('x = "q8Zr2Lm9Xv4Tp7Wn1Ks6Hd3Fy0Bc5Ja8"', "high-entropy")).toBe("low");
+  });
+
   // ─── Layer 1: Provider Prefixes ────────────────────────────────
 
   // Data-driven: every ported provider rule must match a valid example (guards

@@ -112,6 +112,10 @@ export interface SecretFinding {
   matchPreview: string;
   suggestion: string;
   lifetime?: SecretLifetime;
+  /** Detection confidence, orthogonal to severity. The install gate blocks only on findings
+   *  that are NOT low-confidence: pattern-matched provider tokens / private keys are "high";
+   *  the keyword + entropy heuristics (FP-prone) are "low" — shown, but never block. */
+  confidence?: ConfidenceLevel;
 }
 
 export type BudgetBand = "lean" | "heavy" | "bloated";
