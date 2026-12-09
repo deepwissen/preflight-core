@@ -68,7 +68,7 @@ describe("scanSecrets", () => {
   it("returns empty for test files", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('const key = "AKIAIOSFODNN7EXAMPLE1";', "src/auth.test.ts"),
+        activeFile: fileWithContent('const key = "AKIA3XN7RQK2JFW9DLZP";', "src/auth.test.ts"),
       }),
       {}
     );
@@ -126,7 +126,16 @@ describe("scanSecrets", () => {
       (scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? []).map(
         (f) => f.ruleId
       );
-    const A = (n: number) => "A".repeat(n);
+    // A deterministic, NON-repeating body (not "AAAA…", which fix #7 correctly treats as doc
+    // filler — a real token is random). Uppercase+digits satisfies both [A-Z0-9] and [A-Za-z0-9]
+    // provider patterns; `aLow` is the lowercase variant for [a-z0-9]-only rules (clojars).
+    const vary = (cs: string) => (n: number) => {
+      let s = "";
+      for (let i = 0; i < n; i++) s += cs[(i * 31 + 7) % cs.length];
+      return s;
+    };
+    const A = vary("ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+    const aLow = vary("abcdefghjkmnpqrstuvwxyz23456789");
     const h = (n: number) => "0123456789abcdef".repeat(Math.ceil(n / 16)).slice(0, n);
     const cases: Array<[string, string]> = [
       ["github-fine-grained-pat", `t="github_pat_${A(82)}"`],
@@ -163,7 +172,7 @@ describe("scanSecrets", () => {
       ["rubygems-key", `k="rubygems_${h(48)}"`],
       ["flyio-token", `k="fo1_${A(40)}"`],
       ["terraform-cloud-token", `k="${A(14)}.atlasv1.${A(60)}"`],
-      ["clojars-token", `k="CLOJARS_${"a".repeat(60)}"`],
+      ["clojars-token", `k="CLOJARS_${aLow(60)}"`],
       ["plaid-token", `k="access-sandbox-11111111-2222-3333-4444-555555555555"`],
       ["prefect-key", `k="pnu_${A(36)}"`],
       ["brevo-key", `k="xkeysib-${h(64)}-${A(16)}"`],
@@ -182,7 +191,7 @@ describe("scanSecrets", () => {
   it("detects AWS access key (AKIA)", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('const key = "AKIAIOSFODNN7EXAMPLE1";'),
+        activeFile: fileWithContent('const key = "AKIA3XN7RQK2JFW9DLZP";'),
       }),
       {}
     );
@@ -197,7 +206,7 @@ describe("scanSecrets", () => {
   it("detects AWS session key (ASIA)", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('AccessKeyId: "ASIAIOSFODNN7EXAMPLE1"'),
+        activeFile: fileWithContent('AccessKeyId: "ASIA3XN7RQK2JFW9DLZP"'),
       }),
       {}
     );
@@ -251,6 +260,33 @@ describe("scanSecrets", () => {
     expect(result.secretFindings!.some((f) => f.ruleId === "google-api-key")).toBe(true);
   });
 
+  describe("documented-example allowlist (fix #7): famous public samples don't block", () => {
+    const rules = (c: string) =>
+      (scanSecrets(makeSnapshot({ activeFile: fileWithContent(c) }), {}).secretFindings ?? []).map(
+        (f) => f.ruleId
+      );
+    it("does not flag the canonical public doc examples", () => {
+      expect(rules('key = "AKIAIOSFODNN7EXAMPLE"')).not.toContain("aws-access-key"); // AWS docs
+      expect(rules('secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"')).toHaveLength(0); // AWS docs secret
+      expect(rules("token = ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).not.toContain("github-token"); // repeated-char filler
+      expect(
+        rules(
+          'jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"'
+        )
+      ).not.toContain("jwt"); // jwt.io sample (sub: 1234567890)
+      expect(rules('sheet = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"')).toHaveLength(0); // Google Sheets sample id
+      expect(rules('url = "postgres://user:pass@host/db"')).toHaveLength(0); // placeholder creds
+      expect(rules('url = "mongodb://user:password@host/db"')).toHaveLength(0);
+    });
+    it("STILL flags real tokens of the same shape", () => {
+      expect(rules('key = "AKIA3XN7RQK2JFW9DLZP"')).toContain("aws-access-key");
+      expect(rules("token = ghp_aB3xY7zQ9wE2rT5uI8oP1aB3xY7zQ9wE2rT5")).toContain("github-token");
+      expect(rules('url = "postgres://admin:hunter2x9KzQw@prod.db.corp.io/db"')).toContain(
+        "connection-string-uri"
+      );
+    });
+  });
+
   it("detects Slack token", () => {
     const result = scanSecrets(
       makeSnapshot({
@@ -296,7 +332,7 @@ describe("scanSecrets", () => {
   it("does NOT detect AWS key in comment line", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('// const key = "AKIAIOSFODNN7EXAMPLE1";'),
+        activeFile: fileWithContent('// const key = "AKIA3XN7RQK2JFW9DLZP";'),
       }),
       {}
     );
@@ -306,7 +342,7 @@ describe("scanSecrets", () => {
   it("does NOT detect AWS key in hash comment", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('# key = "AKIAIOSFODNN7EXAMPLE1"'),
+        activeFile: fileWithContent('# key = "AKIA3XN7RQK2JFW9DLZP"'),
       }),
       {}
     );
@@ -719,7 +755,7 @@ describe("scanSecrets", () => {
   it("STILL flags a provider key embedded in a path-like value (Layer 1)", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent("k: 'config/AKIAIOSFODNN7EXAMPLE1/x'", "pipeline.yml"),
+        activeFile: fileWithContent("k: 'config/AKIA3XN7RQK2JFW9DLZP/x'", "pipeline.yml"),
       }),
       {}
     );
@@ -787,7 +823,7 @@ describe("scanSecrets", () => {
   it("does NOT double-report line already caught by Layer 1", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('key = "AKIAIOSFODNN7EXAMPLE1";'),
+        activeFile: fileWithContent('key = "AKIA3XN7RQK2JFW9DLZP";'),
       }),
       {}
     );
@@ -865,7 +901,7 @@ describe("scanSecrets", () => {
   it("detects Redis connection string", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('redis_url = "redis://user:pass@redis-host:6379/0";'),
+        activeFile: fileWithContent('redis_url = "redis://user:s3cR7fViP2wQ@redis-host:6379/0";'),
       }),
       {}
     );
@@ -910,7 +946,7 @@ describe("scanSecrets", () => {
   // entirely by the old 100 KB cap and reported as clean. It must be scanned now.
   it("scans files between 100 KB and 1 MB (old limit silently hid these)", () => {
     const filler = "// a harmless comment line of code\n".repeat(4000); // ~140 KB
-    const content = filler + 'aws_key = "AKIAIOSFODNN7EXAMPLE1"\n';
+    const content = filler + 'aws_key = "AKIA3XN7RQK2JFW9DLZP"\n';
     expect(content.length).toBeGreaterThan(100_000);
     expect(content.length).toBeLessThan(1_000_000);
     const result = scanSecrets(makeSnapshot({ activeFile: fileWithContent(content) }), {});
@@ -918,7 +954,7 @@ describe("scanSecrets", () => {
   });
 
   it("still skips files over 1 MB (bounded work)", () => {
-    const content = "x".repeat(1_000_001) + '\naws_key = "AKIAIOSFODNN7EXAMPLE1"';
+    const content = "x".repeat(1_000_001) + '\naws_key = "AKIA3XN7RQK2JFW9DLZP"';
     const result = scanSecrets(makeSnapshot({ activeFile: fileWithContent(content) }), {});
     expect(result.secretFindings ?? []).toHaveLength(0);
   });
@@ -926,13 +962,13 @@ describe("scanSecrets", () => {
   it("redacts matched values in preview", () => {
     const result = scanSecrets(
       makeSnapshot({
-        activeFile: fileWithContent('key = "AKIAIOSFODNN7EXAMPLE1"'),
+        activeFile: fileWithContent('key = "AKIA3XN7RQK2JFW9DLZP"'),
       }),
       {}
     );
     const preview = result.secretFindings![0].matchPreview;
     expect(preview).toContain("****");
-    expect(preview).not.toContain("AKIAIOSFODNN7EXAMPLE1");
+    expect(preview).not.toContain("AKIA3XN7RQK2JFW9DLZP");
   });
 });
 
@@ -1038,13 +1074,13 @@ describe("scanSecrets — credential lifetime", () => {
   const first = (content: string, path = "src/config.ts") => scan(content, path).secretFindings![0];
 
   it("marks a static AWS access key (AKIA) as long-lived", () => {
-    const f = first('const key = "AKIAIOSFODNN7EXAMPLE1";');
+    const f = first('const key = "AKIA3XN7RQK2JFW9DLZP";');
     expect(f.lifetime).toBe("long-lived");
     expect(f.suggestion).toMatch(/short-lived/i);
   });
 
   it("marks an AWS STS session key (ASIA) as short-lived", () => {
-    const f = first('AccessKeyId: "ASIAIOSFODNN7EXAMPLE1"');
+    const f = first('AccessKeyId: "ASIA3XN7RQK2JFW9DLZP"');
     expect(f.ruleId).toBe("aws-access-key");
     expect(f.lifetime).toBe("short-lived");
     expect(f.suggestion).not.toMatch(/short-lived/i);
@@ -1172,7 +1208,7 @@ describe("scanSecrets — false-positive guards", () => {
 
     it("STILL catches a real provider key inside an entropy-skipped file", () => {
       // only the entropy heuristic is skipped — provider/keyword layers still run
-      const f = scan('<script>const k = "AKIAIOSFODNN7EXAMPLE1";</script>', "index.html");
+      const f = scan('<script>const k = "AKIA3XN7RQK2JFW9DLZP";</script>', "index.html");
       expect(f.some((x) => x.ruleId === "aws-access-key")).toBe(true);
     });
   });
@@ -1692,7 +1728,7 @@ describe("scanSecrets — false-positive guards", () => {
     it("always flags an AKIA access key ID, even inside a URL", () => {
       expect(
         scanC(
-          'url = "https://s3.amazonaws.com/b?X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F2024"'
+          'url = "https://s3.amazonaws.com/b?X-Amz-Credential=AKIA3XN7RQK2JFW9DLZP%2F2024"'
         ).some((f) => f.ruleId === "aws-access-key")
       ).toBe(true);
     });
@@ -1753,7 +1789,7 @@ describe("XSD / schema file-path values are not secrets (QA false-positive)", ()
   });
   it("still flags a real high-entropy token in the same shape of file", () => {
     const r = scanSecrets(
-      makeSnapshot({ activeFile: fileWithContent("const k = 'AKIAIOSFODNN7EXAMPLE'\n") }),
+      makeSnapshot({ activeFile: fileWithContent("const k = 'AKIA3XN7RQK2JFW9DLZP'\n") }),
       {}
     );
     expect((r.secretFindings ?? []).length).toBeGreaterThan(0);

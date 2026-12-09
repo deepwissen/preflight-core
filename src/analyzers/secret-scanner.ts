@@ -315,7 +315,7 @@ const PLACEHOLDER_PATTERNS = [
 ];
 
 function isPlaceholder(value: string): boolean {
-  return PLACEHOLDER_PATTERNS.some((p) => p.test(value.trim()));
+  return isDocumentedExample(value) || PLACEHOLDER_PATTERNS.some((p) => p.test(value.trim()));
 }
 
 // A provider-shaped token (xoxp-…, ghp_…, sk-…) whose body is an obvious placeholder:
@@ -327,6 +327,7 @@ function isPlaceholderToken(token: string): boolean {
   return (
     /^x{3,}$/i.test(body) ||
     /^[.·*•]+$/.test(body) ||
+    /^(.)\1{5,}$/.test(body) || // a body that is one character repeated — ghp_aaaa…, sk_0000… (doc filler)
     /^<.*>$/.test(token) ||
     /\.{3}|…/.test(token) || // elided doc example: `xoxp-new-...`, `ghp_…` — never a live token
     /(?:^|[-_])(?:your|example|placeholder|dummy|sample|redacted|here|xxxx+)(?:$|[-_])/i.test(
@@ -334,6 +335,24 @@ function isPlaceholderToken(token: string): boolean {
     ) ||
     /[-_]token(?:[-_]here)?$/i.test(token)
   );
+}
+
+// Famous PUBLIC documentation examples that every scanner sees and that carry zero secret value —
+// they appear verbatim in AWS/Google/jwt.io docs and countless READMEs. Allow-listed so a skill
+// that quotes them in its own docs isn't blocked as if it leaked a live key. Each is either an
+// exact well-known string or a documented shape no real credential takes.
+const KNOWN_EXAMPLE_SECRETS = new Set([
+  "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms", // Google Sheets API quickstart sample sheet id
+  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", // AWS docs example secret access key
+]);
+function isDocumentedExample(value: string): boolean {
+  const v = value.trim();
+  if (KNOWN_EXAMPLE_SECRETS.has(v)) return true;
+  // AWS documentation access keys end in EXAMPLE (AKIAIOSFODNN7EXAMPLE); a live key is random base32.
+  if (/^(?:AKIA|ASIA)[0-9A-Z]*EXAMPLE$/.test(v)) return true;
+  // jwt.io / RFC 7519 sample tokens — payload is {"sub":"1234567890"…} (base64url `eyJzdWIiOiIxMjM0NTY3ODkw`).
+  if (/^eyJ[A-Za-z0-9_-]+\.eyJzdWIiOiIxMjM0NTY3ODkw/.test(v)) return true;
+  return false;
 }
 
 // ─── Layer 4: Connection Strings ─────────────────────────────────
@@ -384,6 +403,20 @@ const CONNECTION_STRING_PATTERNS: Array<{
 // ${VAR}, $VAR, {{var}}, %VAR%, <...>. Common in CI/templated configs.
 function isInterpolation(value: string): boolean {
   return /^[$%{<]/.test(value) || /\$\{|\{\{/.test(value);
+}
+
+// Extract the password from a matched connection string, so the placeholder/interpolation skip
+// applies to every form — not just `url-embedded-credentials` (whose group 1 is the password).
+// `connection-string-uri`/`-jdbc` capture the scheme in group 1, so pull the password from the
+// `://user:PASSWORD@` segment; `-dotnet` uses `Password=…;`.
+function connStringPassword(id: string, match: RegExpExecArray): string | null {
+  if (id === "url-embedded-credentials") return match[1] ?? null;
+  if (id === "connection-string-dotnet") {
+    const m = /password\s*=\s*([^;]+)/i.exec(match[0]);
+    return m ? m[1].trim() : null;
+  }
+  const m = /:\/\/[^\s:/@]+:([^\s:/@]+)@/.exec(match[0]);
+  return m ? m[1] : null;
 }
 
 // ─── Layer 5: Context Filtering ──────────────────────────────────
@@ -940,7 +973,7 @@ export function scanSecrets(
     // Layer 1: Provider prefixes
     for (const { id, label, pattern } of PROVIDER_PREFIXES) {
       const match = pattern.exec(line);
-      if (match && !isPlaceholderToken(match[0])) {
+      if (match && !isPlaceholderToken(match[0]) && !isDocumentedExample(match[0])) {
         const lifetime = classifyLifetime(id, match[0]);
         secretFindings.push({
           id: `${id}-${file.path}-${i + 1}`,
@@ -1198,13 +1231,11 @@ export function scanSecrets(
           if (requiresCreds && !CONN_CREDS.test(csMatch[0])) {
             continue;
           }
-          // URL creds whose password is a variable (${GH_TOKEN}, {{var}}, …) or a
-          // placeholder (minio:changeme@, user:password@) are not a literal secret.
-          if (
-            id === "url-embedded-credentials" &&
-            csMatch[1] &&
-            (isInterpolation(csMatch[1]) || PLACEHOLDER_PASSWORD.test(csMatch[1]))
-          ) {
+          // Creds whose password is a variable (${GH_TOKEN}, {{var}}, …) or a placeholder
+          // (minio:changeme@, user:pass@, user:password@) are a doc example, not a literal secret.
+          // Applies to every connection-string form (fix #7), not just url-embedded-credentials.
+          const connPw = connStringPassword(id, csMatch);
+          if (connPw && (isInterpolation(connPw) || PLACEHOLDER_PASSWORD.test(connPw))) {
             continue;
           }
           // Credentials pointing at a reserved / documentation host (example.com,
