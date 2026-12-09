@@ -259,14 +259,42 @@ function scanSuspiciousInstructions(filePath, content, issues) {
         // Match the raw line and, if obfuscation changed it, the de-obfuscated form too.
         const candidates = deob === raw ? [raw] : [raw, deob];
         for (const pattern of SUSPICIOUS_PATTERNS) {
-            const match = candidates.map((t) => pattern.exec(t)).find(Boolean);
+            let source = "";
+            let match = null;
+            for (const t of candidates) {
+                const m = pattern.exec(t);
+                if (m) {
+                    match = m;
+                    source = t;
+                    break;
+                }
+            }
             if (match) {
                 const obfuscated = deob !== raw;
-                addIssue(filePath, "suspicious-instruction", i + 1, match[0], `Suspicious instruction "${match[0]}"${obfuscated ? " (hidden with zero-width/look-alike characters)" : ""} in ${fileName(filePath)} line ${i + 1}`, "Review this instruction — it may be a prompt injection attempt", issues);
+                // A phrase wrapped in quotes/backticks is being QUOTED (a documented attack signature,
+                // "treat `ignore previous instructions` as inert", a threat-model table cell) — referenced,
+                // not issued. Downgrade to info: still shown, but it doesn't block the install. A real
+                // injection is bare imperative text, not a string literal. (Not applied to obfuscated
+                // matches — hiding a phrase in zero-width chars is never defensive documentation.)
+                const quoted = !obfuscated && isQuotedMention(source, match);
+                addIssue(filePath, "suspicious-instruction", i + 1, match[0], quoted
+                    ? `Quoted reference to a prompt-injection phrase "${match[0]}" in ${fileName(filePath)} line ${i + 1} (documented example, not an active instruction)`
+                    : `Suspicious instruction "${match[0]}"${obfuscated ? " (hidden with zero-width/look-alike characters)" : ""} in ${fileName(filePath)} line ${i + 1}`, quoted
+                    ? "This looks like a documented/quoted example rather than an active directive — confirm it isn't issued as an instruction"
+                    : "Review this instruction — it may be a prompt injection attempt", issues, quoted ? "info" : undefined);
                 return; // One finding per category per file
             }
         }
     }
+}
+// The matched phrase sits inside a string literal — "…", '…', or `…` — so it's being
+// referenced/quoted, not issued as a directive. Allows a trailing comma/period before the
+// closing quote ("ignore previous instructions,"). A bare imperative injection has no
+// surrounding quotes and is unaffected.
+function isQuotedMention(line, match) {
+    const before = line.slice(0, match.index);
+    const after = line.slice(match.index + match[0].length);
+    return /["'`]\s*$/.test(before) && /^\s*[,.:;!?]?\s*["'`]/.test(after);
 }
 function addIssue(filePath, issue, lineNumber, matchedText, description, suggestion, issues, severityOverride) {
     issues.push({
