@@ -318,21 +318,22 @@ function isPlaceholderToken(token) {
 // they appear verbatim in AWS/Google/jwt.io docs and countless READMEs. Allow-listed so a skill
 // that quotes them in its own docs isn't blocked as if it leaked a live key. Each is either an
 // exact well-known string or a documented shape no real credential takes.
+// EXACT-VALUE allowlist: only these literal strings are exempt — a value that merely *resembles*
+// an example (e.g. a real key that happens to end in "EXAMPLE") is NOT exempt and still fires.
 const KNOWN_EXAMPLE_SECRETS = new Set([
     "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms", // Google Sheets API quickstart sample sheet id
-    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", // AWS docs example secret access key
+    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", // AWS docs example SECRET access key
+    "AKIAIOSFODNN7EXAMPLE", // AWS docs example access key id
+    "ASIAIOSFODNN7EXAMPLE", // AWS docs example session (STS) key id
+    "AKIAI44QH8DHBEXAMPLE", // AWS IAM user-guide variant
 ]);
+// The jwt.io / RFC 7519 canonical demo token: the standard HS256 header AND the exact sample
+// payload (sub "1234567890", optionally name "John Doe"). Matched by header+payload (not the whole
+// token) so a re-signed copy is still recognised — a JWT with ANY other payload still fires.
+const JWT_IO_SAMPLE = /^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.(?:eyJzdWIiOiIxMjM0NTY3ODkwIn0|eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ)\./;
 function isDocumentedExample(value) {
     const v = value.trim();
-    if (KNOWN_EXAMPLE_SECRETS.has(v))
-        return true;
-    // AWS documentation access keys end in EXAMPLE (AKIAIOSFODNN7EXAMPLE); a live key is random base32.
-    if (/^(?:AKIA|ASIA)[0-9A-Z]*EXAMPLE$/.test(v))
-        return true;
-    // jwt.io / RFC 7519 sample tokens — payload is {"sub":"1234567890"…} (base64url `eyJzdWIiOiIxMjM0NTY3ODkw`).
-    if (/^eyJ[A-Za-z0-9_-]+\.eyJzdWIiOiIxMjM0NTY3ODkw/.test(v))
-        return true;
-    return false;
+    return KNOWN_EXAMPLE_SECRETS.has(v) || JWT_IO_SAMPLE.test(v);
 }
 // ─── Layer 4: Connection Strings ─────────────────────────────────
 // A connection string is only a *secret* if it actually embeds credentials —

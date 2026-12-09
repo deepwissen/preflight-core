@@ -285,6 +285,18 @@ describe("scanSecrets", () => {
         "connection-string-uri"
       );
     });
+
+    it("allowlist is EXACT-VALUE: a realistic non-documented AWS key ending in EXAMPLE still fires", () => {
+      // AKIA + 16 chars, ending literally in "EXAMPLE" but NOT the documented AKIAIOSFODNN7EXAMPLE —
+      // the old `…EXAMPLE$` pattern would have wrongly swallowed this; exact-value matching fires it.
+      expect(rules('key = "AKIA3XN7RQK29EXAMPLE"')).toContain("aws-access-key");
+      // a JWT with the standard HS256 header but a NON-sample payload also fires
+      expect(
+        rules(
+          'jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWxpY2UiLCJyb2xlIjoiYWRtaW4ifQ.Zm9vYmFyc2lnbmF0dXJldmFsdWVoZXJlMTIz"'
+        )
+      ).toContain("jwt");
+    });
   });
 
   it("detects Slack token", () => {
