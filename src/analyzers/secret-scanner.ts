@@ -542,6 +542,37 @@ function isSequentialRun(value: string): boolean {
   return adjacent / (value.length - 1) >= 0.8;
 }
 
+// Known non-secret "alphabet constants" that score high per-char entropy only because every
+// character is distinct — biological/chemical code sets. The amino-acid alphabet was the
+// canonical entropy FP: a 25-letter validation constant (incl. ambiguity codes BXZUO) in a
+// bundled reference file scored 4.64 bits/char. Compared uppercased.
+const KNOWN_ALPHABET_CONSTANTS = new Set([
+  "ACDEFGHIKLMNPQRSTVWY", // 20 standard amino acids
+  "ACDEFGHIKLMNPQRSTVWYBXZ", // + ambiguity codes B, X, Z
+  "ACDEFGHIKLMNPQRSTVWYBXZUO", // + U (selenocysteine), O (pyrrolysine)
+  "ACDEFGHIKLMNPQRSTVWYBJXZUO",
+  "ACGT", "ACGU", "ACGTU", // DNA / RNA
+  "ACGTURYSWKMBDHVN", // IUPAC nucleotide codes
+]);
+
+// An "alphabet constant" — a letters-only, single-case string whose characters are ALL DISTINCT
+// and in alphabetical or a known biological order. High per-char entropy, zero secret bits. Shape,
+// not threshold: bigger numbers can't separate these (a real AWS secret, a Google sheet id, and
+// the amino-acid alphabet all clear 4.5). Guarded by all three conditions so a real letters-only
+// key still fires — it has repeats, mixed case, or a non-sorted/unknown order (see must-fire test).
+export function isAlphabetConstant(value: string): boolean {
+  const v = value.trim();
+  if (!/^[A-Za-z]+$/.test(v) || v.length < 4) return false; // letters only — real secrets carry digits/+/=
+  if (new Set(v).size !== v.length) return false; // (a) every character distinct
+  if (v.toUpperCase() !== v && v.toLowerCase() !== v) return false; // (c) single case, no mixed-case randomness
+  const sorted = [...v].sort().join("");
+  return (
+    v === sorted || // (b) alphabetical order (A–Z run / sorted subset), or
+    [...v].reverse().join("") === sorted ||
+    KNOWN_ALPHABET_CONSTANTS.has(v.toUpperCase()) // a known biological alphabet
+  );
+}
+
 // A .NET assembly `PublicKeyToken` is a public identity token (like a Stripe
 // publishable key), not a secret — e.g. publicKeyToken="b77a5c561934e089".
 function isPublicKeyTokenField(keyName: string): boolean {
@@ -1225,6 +1256,7 @@ export function scanSecrets(
       if (isNonSecretValue(value)) continue;
       if (isPlaceholder(value)) continue;
       if (isSequentialRun(value)) continue; // ABC…XYZ / 012345… — high entropy, not a secret
+      if (isAlphabetConstant(value)) continue; // amino-acid / nucleotide code set — distinct letters, not a secret
       // In markdown, a backtick code span is documentation: a qualified/CamelCase code
       // identifier (even with digits, e.g. `anthropic.AnthropicBetaServerSideFallback2026_07_01`)
       // is a symbol being named, not a secret. Scoped to .md so real .env/config secrets

@@ -1,4 +1,5 @@
 import type { AnalysisResult, ContextSnapshot } from "../types.js";
+export declare function isAlphabetConstant(value: string): boolean;
 export declare function shannonEntropy(str: string): number;
 /**
  * Scans the active file's content for hardcoded secrets using 4 detection layers:

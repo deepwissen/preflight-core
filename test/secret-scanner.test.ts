@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { scanSecrets, shannonEntropy } from "../src/analyzers/secret-scanner.js";
+import { scanSecrets, shannonEntropy, isAlphabetConstant } from "../src/analyzers/secret-scanner.js";
 import type { ContextSnapshot, FileInfo } from "../src/types.js";
 
 function makeSnapshot(overrides: Partial<ContextSnapshot> = {}): ContextSnapshot {
@@ -629,6 +629,34 @@ describe("scanSecrets", () => {
     });
     it("STILL flags a real high-entropy token (no dots/#/non-ascii)", () => {
       expect(l3('const c = "a8K3mZp9Qw2LxNvB7yH4jR6tF5gE1cD";')).toBeGreaterThan(0);
+    });
+
+    describe("alphabet constants — distinct letters, not secrets (fix #4)", () => {
+      it("skips the amino-acid validation alphabet (the canonical 4.64 entropy FP)", () => {
+        // incl. ambiguity codes BXZUO — a 25-letter constant in a bundled reference file
+        expect(l3('valid = "ACDEFGHIKLMNPQRSTVWYBXZUO"')).toBe(0);
+        expect(l3('AMINO = "ACDEFGHIKLMNPQRSTVWYBXZUO"', "reference.md")).toBe(0);
+      });
+      it("skips a nucleotide IUPAC code set and an alphabetical A–Z run", () => {
+        expect(l3('codes = "ACGTURYSWKMBDHVN"')).toBe(0);
+        expect(l3('letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"')).toBe(0);
+      });
+      it("STILL flags a mixed-case random key (must-fire: the exemption is letters+single-case only)", () => {
+        // mixed case => real-secret shape, never exempted as an alphabet constant
+        expect(l3('key = "aXqZbYcWdVeUfTgShRiQjPkOlNmM"')).toBeGreaterThan(0);
+      });
+      it("does NOT exempt a letters-only key that repeats or is unsorted/unknown", () => {
+        // not all-distinct (repeats) — a real key, still entropy-checked
+        expect(isAlphabetConstant("ABCABCABCABCABCABC")).toBe(false);
+        // distinct + single-case but neither sorted nor a known alphabet
+        expect(isAlphabetConstant("QWERTYUIOPASDFGHJKLZ")).toBe(false);
+        // has a digit => not letters-only (base32 2FA seed shape)
+        expect(isAlphabetConstant("JBSWY3DPEHPK3PXP")).toBe(false);
+        // mixed case => not single-case
+        expect(isAlphabetConstant("aXqZbYcWdVeUfTgS")).toBe(false);
+        // the amino alphabet passes all three conditions
+        expect(isAlphabetConstant("ACDEFGHIKLMNPQRSTVWYBXZUO")).toBe(true);
+      });
     });
 
     // Regression: the dotted-identifier filter skipped PASERK keys (k3.secret.…)
