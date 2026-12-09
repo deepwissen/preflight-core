@@ -286,6 +286,19 @@ describe("scanSecrets", () => {
       );
     });
 
+    it("a documented example FIRST must not hide a real key after it on the same line", () => {
+      // regression guard: the allowlist is applied per-match across the whole line, not just the
+      // first match — otherwise putting AKIAIOSFODNN7EXAMPLE first would suppress the real key.
+      expect(rules('aws = "Example AKIAIOSFODNN7EXAMPLE, real AKIA3XN7RQK29WZ5TQ8M"')).toContain(
+        "aws-access-key"
+      );
+      expect(rules('aws = "real AKIA3XN7RQK29WZ5TQ8M, example AKIAIOSFODNN7EXAMPLE"')).toContain(
+        "aws-access-key"
+      );
+      // the example alone (and nothing real) still reports nothing
+      expect(rules('aws = "Example AKIAIOSFODNN7EXAMPLE only"')).not.toContain("aws-access-key");
+    });
+
     it("allowlist is EXACT-VALUE: a realistic non-documented AWS key ending in EXAMPLE still fires", () => {
       // AKIA + 16 chars, ending literally in "EXAMPLE" but NOT the documented AKIAIOSFODNN7EXAMPLE —
       // the old `…EXAMPLE$` pattern would have wrongly swallowed this; exact-value matching fires it.

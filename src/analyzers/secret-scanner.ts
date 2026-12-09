@@ -975,11 +975,23 @@ export function scanSecrets(
     const line = lines[i];
     if (shouldSkipLine(line, commentPattern)) continue;
 
-    // Layer 1: Provider prefixes
+    // Layer 1: Provider prefixes. Scan EVERY match on the line (not just the first) and apply the
+    // allowlist PER MATCH — otherwise a documented example placed first (AKIAIOSFODNN7EXAMPLE) is
+    // dropped and hides a real key after it on the same line ("Example AKIA…, real AKIA…").
     for (const { id, label, pattern } of PROVIDER_PREFIXES) {
-      const match = pattern.exec(line);
-      if (match && !isPlaceholderToken(match[0]) && !isDocumentedExample(match[0])) {
-        const lifetime = classifyLifetime(id, match[0]);
+      const g = pattern.global ? pattern : new RegExp(pattern.source, pattern.flags + "g");
+      g.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      let real: string | null = null;
+      while ((m = g.exec(line)) !== null) {
+        if (!isPlaceholderToken(m[0]) && !isDocumentedExample(m[0])) {
+          real = m[0];
+          break;
+        }
+        if (m.index === g.lastIndex) g.lastIndex++; // guard against a zero-width match looping
+      }
+      if (real) {
+        const lifetime = classifyLifetime(id, real);
         secretFindings.push({
           id: `${id}-${file.path}-${i + 1}`,
           filePath: file.path,
@@ -989,7 +1001,7 @@ export function scanSecrets(
           severity: "error",
           label,
           description: `${label} found in ${fileName(file.path)} line ${i + 1}`,
-          matchPreview: redact(match[0]),
+          matchPreview: redact(real),
           suggestion: suggestionFor(lifetime),
           lifetime,
         });
