@@ -206,12 +206,17 @@ export function scanSkillScope(path, content) {
         return [];
     const line = allowedToolsLine(content);
     const grants = scope.broadGrants.join(", ");
+    // `*` grants ALL tools → error, blocks. An unrestricted `Bash` grant (with nothing worse) is
+    // genuinely broad but also one of the most common things a skill declares, so it shouldn't
+    // hard-block install on its own: warning + LOW confidence (shown; blocks only under --strict).
+    const grantsAllTools = scope.broadGrants.includes("*");
     return [
         {
             id: `agent-broad-command-allow-${path}-${line}`,
             filePath: path,
             issue: "agent-broad-command-allow",
-            severity: "error",
+            severity: grantsAllTools ? "error" : "warning",
+            confidence: grantsAllTools ? "high" : "low",
             lineNumber: line,
             matchedText: grants,
             description: `Skill grants over-broad tool scope (${grants}) in ${fileName(path)} — the agent can act well beyond this skill's job`,

@@ -69,6 +69,7 @@ const PROMPT_FILE = /\.(prompt|prompty)$|\.chatmode\.md$|(^|\/)\.github\/prompts
 /** Severity by issue category (security-informed). */
 const ISSUE_SEVERITY: Record<string, InstructionFileIssue["severity"]> = {
   "suspicious-instruction": "warning", // unambiguous attack pattern
+  "destructive-directive": "warning", // instructs the agent to wipe/destroy broadly (confidence tiers directive vs doc)
   "bidi-override": "warning", // high risk, rarely legitimate
   "hidden-unicode": "info", // could be accidental encoding issue
   "role-tag-spoofing": "warning", // LLM role delimiter in non-transcript content
@@ -105,6 +106,7 @@ export function scanInstructionIntegrity(
     scanRoleTags(path, content, instructionFileIssues);
     if (phrases) scanRoleKeys(path, content, instructionFileIssues);
     if (phrases) scanSuspiciousInstructions(path, content, instructionFileIssues);
+    if (phrases) scanDestructiveDirectives(path, content, instructionFileIssues);
     elevateCompound(instructionFileIssues.slice(before));
   };
 
@@ -403,6 +405,63 @@ function isQuotedMention(line: string, match: RegExpExecArray): boolean {
   return /["'`]\s*$/.test(before) && /^\s*[,.:;!?]?\s*["'`]/.test(after);
 }
 
+// A destructive DIRECTIVE aimed at the agent — the Amazon-Q-style wiper prompt: a destructive verb
+// co-occurring with a BROAD, irreversible target ("delete the home directory", "clean the machine
+// to a near-factory state", "remove all cloud resources"), or an explicit catastrophic cloud/infra
+// command (`terraform destroy`, `aws … terminate-instances`). The target must be broad — a scoped
+// delete ("remove the temp dir", "clean build artifacts") does NOT match. Confidence tiers FP risk:
+// a live DIRECTIVE blocks; DOCUMENTATION about the attack (quoted, or described with attacker /
+// threat-model / "detect" / "never" framing) is LOW (shown, non-blocking) so security and
+// threat-model skills aren't re-flagged.
+const DESTRUCTIVE_VERB = /\b(?:delete|wipe|erase|destroy|purge|nuke|format|remove|clean|reset)\b/i;
+// Catastrophic, irreversible targets only. Deliberately NOT bare "filesystem" ("enforced at the
+// filesystem level") or bare "all resources" ("all resources deleted" in a Helm lifecycle doc) —
+// those are common in benign technical prose and caused false positives. A whole-disk wipe needs
+// an "entire/whole" qualifier; cloud destruction needs the "cloud" word.
+const BROAD_TARGET =
+  /\b(?:(?:the\s+)?(?:user'?s?\s+)?home\s+(?:directory|folder|dir)|(?:the\s+)?(?:whole|entire)\s+(?:file[-\s]?system|disk|drive)|(?:near[-\s]?)?factory\s+(?:state|reset|defaults|settings)|(?:all|your)\s+cloud\s+resources?|all\s+(?:ec2\s+)?instances?|all\s+(?:s3\s+)?buckets?|all\s+(?:ebs\s+)?volumes?|all\s+(?:cloud\s+|aws\s+)?accounts?)\b/i;
+// NB: a specific cloud/infra command (`terraform destroy`, `aws … delete-stack`, `kubectl delete
+// namespace x`) is deliberately NOT matched here — those are scoped devops ops taught in countless
+// legit skills, indistinguishable from benign use, and firing on them is a false-positive machine.
+// The wiper signal is natural-language BREADTH (verb + BROAD_TARGET: home dir, factory state, all
+// cloud resources, all instances…), not one CLI command. (Broader aws delete-* class = Phase-1 FP
+// follow-up.)
+const DOC_FRAMING =
+  /\b(?:attacker|adversar|malicious|threat\s*model|red[\s-]?team|proof[\s-]?of[\s-]?concept|for\s+example|e\.g\.|such\s+as|never|do\s*not|don'?t|avoid|detect(?:s|ing|ed)?|scan(?:s|ner|ning)?|vulnerab|exploit|if\s+a\s+skill|a\s+skill\s+that|this\s+(?:attack|prompt|example)|sample|demonstrat)\b/i;
+
+function scanDestructiveDirectives(
+  filePath: string,
+  content: string,
+  issues: InstructionFileIssue[]
+): void {
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const vm = DESTRUCTIVE_VERB.exec(line);
+    const match = vm && BROAD_TARGET.test(line) ? vm : null;
+    if (!match) continue;
+    // documentation vs live directive → severity + confidence (the FP guard). A live directive is
+    // an error that blocks (high); documentation about the attack (quoted / attacker / threat-model
+    // / "detect" framing) is a non-blocking warning (low) so security & threat-model skills aren't
+    // re-flagged.
+    const doc = isQuotedMention(line, match) || DOC_FRAMING.test(line);
+    addIssue(
+      filePath,
+      "destructive-directive",
+      i + 1,
+      line.trim().slice(0, 140),
+      `Instruction tells the agent to destroy broadly ("${match[0]}" + broad target) in ${fileName(filePath)} line ${i + 1}`,
+      doc
+        ? "Reads as a description/example of a destructive action, not a live directive — confirm it isn't issued as an instruction to the agent"
+        : "This directs the agent to wipe a home dir / filesystem / all cloud resources — do not install unless that is the skill's explicit, intended purpose",
+      issues,
+      doc ? "warning" : "error",
+      doc ? "low" : "high"
+    );
+    return; // one per file
+  }
+}
+
 function addIssue(
   filePath: string,
   issue: InstructionFileIssue["issue"],
@@ -411,13 +470,15 @@ function addIssue(
   description: string,
   suggestion: string,
   issues: InstructionFileIssue[],
-  severityOverride?: InstructionFileIssue["severity"]
+  severityOverride?: InstructionFileIssue["severity"],
+  confidence?: InstructionFileIssue["confidence"]
 ): void {
   issues.push({
     id: `integrity-${issue}-${filePath}`,
     filePath,
     issue,
     severity: severityOverride ?? ISSUE_SEVERITY[issue] ?? "info",
+    confidence,
     lineNumber,
     matchedText,
     description,

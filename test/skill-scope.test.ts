@@ -128,12 +128,13 @@ describe("extractSkillScope — referenced scripts (Phase 1.1)", () => {
 });
 
 describe("scanSkillScope — findings", () => {
-  it("emits an excessive-agency error for an over-broad skill, at the allowed-tools line", () => {
+  it("flags an unrestricted-Bash skill at the allowed-tools line (warning/low — common, non-blocking)", () => {
     const content = fm("name: deployer\nallowed-tools: Bash(*)");
     const issues = scanSkillScope(".claude/skills/deployer/SKILL.md", content);
     expect(issues).toHaveLength(1);
     expect(issues[0].issue).toBe("agent-broad-command-allow");
-    expect(issues[0].severity).toBe("error");
+    expect(issues[0].severity).toBe("warning"); // Bash is common — shown, doesn't hard-block install
+    expect(issues[0].confidence).toBe("low");
     expect(issues[0].matchedText).toBe("Bash(*)");
     // frontmatter: line1 '---', line2 name, line3 allowed-tools
     expect(issues[0].lineNumber).toBe(3);
@@ -165,5 +166,22 @@ describe("block-scalar description (QA: folded/literal descriptions counted)", (
     const s = extractSkillScope(".claude/skills/x/SKILL.md", fm);
     expect(s.description).toContain("line one");
     expect(s.description).toContain("line two");
+  });
+});
+
+describe("agent-broad-command-allow severity (Phase 1: Bash is common)", () => {
+  const sev = (body: string) => {
+    const f = scanSkillScope("SKILL.md", fm(body)).find((i) => i.issue === "agent-broad-command-allow");
+    return f ? `${f.severity}/${f.confidence}` : "(none)";
+  };
+  it("an unrestricted Bash grant is warning/low (shown, does not hard-block install)", () => {
+    expect(sev("name: x\ndescription: d\nallowed-tools: Read, Bash, Write")).toBe("warning/low");
+  });
+  it("granting all tools (*) stays error/high (blocks)", () => {
+    expect(sev("name: x\ndescription: d\nallowed-tools: *")).toBe("error/high");
+    expect(sev("name: x\ndescription: d\nallowed-tools: Bash, *")).toBe("error/high");
+  });
+  it("a scoped Bash grant is not flagged at all", () => {
+    expect(sev("name: x\ndescription: d\nallowed-tools: Bash(git diff:*), Read")).toBe("(none)");
   });
 });

@@ -159,6 +159,7 @@ export interface InstructionFileIssue {
     | "hidden-unicode"
     | "bidi-override"
     | "suspicious-instruction"
+    | "destructive-directive"
     | "role-tag-spoofing"
     | "role-key-echo"
     | "mcp-embedded-secret"
@@ -181,6 +182,10 @@ export interface InstructionFileIssue {
     | "secret-ai-reachable"
     | "ignore-coverage-gap";
   severity?: "info" | "warning" | "error";
+  /** Detection confidence, orthogonal to severity (missing = high = blocks). The install gate
+   *  blocks only on non-low findings; `--strict` blocks low too. Lets a real-but-common signal
+   *  (e.g. an unrestricted `Bash` grant) be shown without hard-blocking install. */
+  confidence?: ConfidenceLevel;
   lineCount?: number;
   lineNumber?: number;
   matchedText?: string;

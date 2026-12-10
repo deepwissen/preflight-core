@@ -118,8 +118,12 @@ export interface WasteAnnotation {
 export interface InstructionFileIssue {
     id: string;
     filePath: string;
-    issue: "empty" | "too-short" | "too-long" | "missing" | "hidden-unicode" | "bidi-override" | "suspicious-instruction" | "role-tag-spoofing" | "role-key-echo" | "mcp-embedded-secret" | "mcp-suspicious-tool" | "mcp-unknown-server" | "mcp-risky-config" | "mcp-unpinned-server" | "agent-skip-permissions" | "agent-broad-command-allow" | "agent-auto-approve-exec" | "agent-auto-approve-write" | "agent-auto-run-hook" | "agent-enable-all-mcp" | "agent-auto-mode" | "agent-risky-allow" | "agent-broad-additional-dir" | "agent-apikey-helper" | "agent-model-endpoint-redirect" | "agent-extra-marketplace" | "secret-ai-reachable" | "ignore-coverage-gap";
+    issue: "empty" | "too-short" | "too-long" | "missing" | "hidden-unicode" | "bidi-override" | "suspicious-instruction" | "destructive-directive" | "role-tag-spoofing" | "role-key-echo" | "mcp-embedded-secret" | "mcp-suspicious-tool" | "mcp-unknown-server" | "mcp-risky-config" | "mcp-unpinned-server" | "agent-skip-permissions" | "agent-broad-command-allow" | "agent-auto-approve-exec" | "agent-auto-approve-write" | "agent-auto-run-hook" | "agent-enable-all-mcp" | "agent-auto-mode" | "agent-risky-allow" | "agent-broad-additional-dir" | "agent-apikey-helper" | "agent-model-endpoint-redirect" | "agent-extra-marketplace" | "secret-ai-reachable" | "ignore-coverage-gap";
     severity?: "info" | "warning" | "error";
+    /** Detection confidence, orthogonal to severity (missing = high = blocks). The install gate
+     *  blocks only on non-low findings; `--strict` blocks low too. Lets a real-but-common signal
+     *  (e.g. an unrestricted `Bash` grant) be shown without hard-blocking install. */
+    confidence?: ConfidenceLevel;
     lineCount?: number;
     lineNumber?: number;
     matchedText?: string;
